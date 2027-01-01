@@ -90,6 +90,18 @@ TEST_P(GPUSegmentation, InputOnHost)
 	EXPECT_EQ(count_mismatches(segment(), expected), 0);
 }
 
+// the labels are downloaded with the segmentation if they were requested before
+TEST_P(GPUSegmentation, RepeatedFrames)
+{
+	const cv::Mat expected = segment();
+	const gSLICr::UChar4Image black(config.settings.img_size, true, true);
+
+	EXPECT_EQ(count_mismatches(segment(), expected), 0);
+	engine->Process_Frame(const_cast<gSLICr::UChar4Image*>(&black));
+	engine->Process_Frame(const_cast<gSLICr::UChar4Image*>(&black));
+	EXPECT_EQ(count_mismatches(segment(), expected), 0);
+}
+
 TEST_P(GPUSegmentation, MatchesCPU)
 {
 	const cv::Mat labels = segment();

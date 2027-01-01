@@ -35,6 +35,9 @@ namespace gSLICr
 			virtual void Update_Cluster_Center() = 0;
 			virtual void Enforce_Connectivity() = 0;
 
+			// called after the last step to make the labels available on the host
+			virtual void Download_Labels() {}
+
 			// wait until all previous steps are finished
 			virtual void Synchronize() = 0;
 
@@ -43,10 +46,8 @@ namespace gSLICr
 			seg_engine(const objects::settings& in_settings );
 			virtual ~seg_engine();
 
-			const IntImage* Get_Seg_Mask() const {
-				idx_img->UpdateHostFromDevice();
-				return idx_img;
-			};
+			/** Labels of the last segmentation, valid until the next one. */
+			virtual const IntImage* Get_Seg_Mask() = 0;
 
 			void Perform_Segmentation(UChar4Image* in_img);
 			virtual void Draw_Segmentation_Result(UChar4Image* out_img){};

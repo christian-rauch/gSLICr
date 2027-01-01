@@ -22,6 +22,10 @@ namespace gSLICr
 			std::unique_ptr<IntImage> tmp_idx_img;
 			std::unique_ptr<pipelines> shaders;
 
+			// the labels are downloaded together with the segmentation if they were requested last time
+			bool labels_requested;
+			bool labels_on_host;
+
 		protected:
 			// these functions record commands, which are executed by Synchronize()
 			void Upload_Image(UChar4Image* in_img);
@@ -30,6 +34,7 @@ namespace gSLICr
 			void Find_Center_Association();
 			void Update_Cluster_Center();
 			void Enforce_Connectivity();
+			void Download_Labels();
 			void Synchronize();
 
 		public:
@@ -37,6 +42,7 @@ namespace gSLICr
 			seg_engine_Vulkan(const objects::settings& in_settings);
 			~seg_engine_Vulkan();
 
+			const IntImage* Get_Seg_Mask();
 			void Draw_Segmentation_Result(UChar4Image* out_img);
 		};
 	}

@@ -234,6 +234,16 @@ struct seg_engine_Vulkan::pipelines
 		VulkanContext::RecordBarrier(commands);
 	}
 
+	// from the device memory of a buffer to its host memory
+	void download(const VulkanBuffer& buffer)
+	{
+		begin();
+		VkBufferCopy region = {};
+		region.size = buffer.GetImpl().size;
+		vkCmdCopyBuffer(commands, buffer.GetImpl().storage.buffer, buffer.GetImpl().staging.buffer, 1, &region);
+		VulkanContext::RecordBarrier(commands);
+	}
+
 	void dispatch(const pass& p, uint32_t x, uint32_t y, uint32_t z = 1)
 	{
 		begin();
@@ -264,7 +274,7 @@ struct seg_engine_Vulkan::pipelines
 //
 // ----------------------------------------------------
 
-seg_engine_Vulkan::seg_engine_Vulkan(const settings& in_settings) : seg_engine(in_settings)
+seg_engine_Vulkan::seg_engine_Vulkan(const settings& in_settings) : seg_engine(in_settings), labels_requested(false), labels_on_host(false)
 {
 	const Vector2i img_size = in_settings.img_size;
 
@@ -384,7 +394,22 @@ void seg_engine_Vulkan::Enforce_Connectivity()
 	shaders->dispatch_image(shaders->enforce_connectivity[1], idx_img->noDims);
 }
 
+void seg_engine_Vulkan::Download_Labels()
+{
+	labels_on_host = labels_requested;
+	labels_requested = false;
+	if (labels_on_host) shaders->download(*idx_img->GetVulkanBuffer());
+}
+
 void seg_engine_Vulkan::Synchronize() { shaders->submit(); }
+
+const IntImage* seg_engine_Vulkan::Get_Seg_Mask()
+{
+	if (!labels_on_host) idx_img->UpdateHostFromDevice();
+	labels_on_host = true;
+	labels_requested = true;
+	return idx_img;
+}
 
 void seg_engine_Vulkan::Draw_Segmentation_Result(UChar4Image* out_img)
 {
@@ -392,6 +417,6 @@ void seg_engine_Vulkan::Draw_Segmentation_Result(UChar4Image* out_img)
 
 	shaders->bind(shaders->draw_segmentation_result, { idx_img->GetVulkanBuffer(), source_img->GetVulkanBuffer(), out_img->GetVulkanBuffer() });
 	shaders->dispatch_image(shaders->draw_segmentation_result, idx_img->noDims);
+	if (out_img->GetData(MEMORYDEVICE_CPU) != nullptr) shaders->download(*out_img->GetVulkanBuffer());
 	Synchronize();
-	out_img->UpdateHostFromDevice();
 }
