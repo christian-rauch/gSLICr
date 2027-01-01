@@ -6,9 +6,9 @@
 
 _CPU_AND_GPU_CODE_ inline void rgb2xyz(const gSLICr::Vector4u& pix_in, gSLICr::Vector4f& pix_out)
 {
-	float _b = (float)pix_in.x * 0.0039216f;
+	float _r = (float)pix_in.x * 0.0039216f;
 	float _g = (float)pix_in.y * 0.0039216f;
-	float _r = (float)pix_in.z * 0.0039216f;
+	float _b = (float)pix_in.z * 0.0039216f;
 
 	pix_out.x = _r*0.412453f + _g*0.357580f + _b*0.180423f;
 	pix_out.y = _r*0.212671f + _g*0.715160f + _b*0.072169f;
@@ -18,9 +18,9 @@ _CPU_AND_GPU_CODE_ inline void rgb2xyz(const gSLICr::Vector4u& pix_in, gSLICr::V
 
 _CPU_AND_GPU_CODE_ inline void rgb2CIELab(const gSLICr::Vector4u& pix_in, gSLICr::Vector4f& pix_out)
 {
-	float _b = (float)pix_in.x * 0.0039216f;
+	float _r = (float)pix_in.x * 0.0039216f;
 	float _g = (float)pix_in.y * 0.0039216f;
-	float _r = (float)pix_in.z * 0.0039216f;
+	float _b = (float)pix_in.z * 0.0039216f;
 
 	float x = _r*0.412453f + _g*0.357580f + _b*0.180423f;
 	float y = _r*0.212671f + _g*0.715160f + _b*0.072169f;
@@ -142,7 +142,7 @@ _CPU_AND_GPU_CODE_ inline void draw_superpixel_boundry_shared(const int* idx_img
 	 || idx_img[idx] != idx_img[(y - 1)*img_size.x + x]
 	 || idx_img[idx] != idx_img[(y + 1)*img_size.x + x])
 	{
-		outimg[idx] = gSLICr::Vector4u(0,0,255,0);
+		outimg[idx] = gSLICr::Vector4u(255,0,0,0);
 	}
 	else
 	{
