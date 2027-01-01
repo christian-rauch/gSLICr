@@ -48,6 +48,27 @@ set_target_properties(gSLICr_lib
 add_executable(demo demo.cpp)
 target_link_libraries(demo gSLICr_lib ${OpenCV_LIBS})
 
+# unit tests
+include(CTest)
+if(BUILD_TESTING)
+  find_package(GTest REQUIRED)
+  if(TARGET GTest::gtest_main)
+    set(GTEST_TARGETS GTest::gtest_main)
+  else()
+    set(GTEST_TARGETS GTest::GTest GTest::Main)
+  endif()
+
+  foreach(TEST_NAME orutils shared cpu gpu)
+    add_executable(test_${TEST_NAME} test/test_${TEST_NAME}.cpp)
+    target_link_libraries(test_${TEST_NAME} gSLICr_lib ${OpenCV_LIBS} ${GTEST_TARGETS})
+    target_compile_definitions(test_${TEST_NAME} PRIVATE
+      GSLICR_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data"
+      GSLICR_SAMPLE_IMAGE="${CMAKE_CURRENT_SOURCE_DIR}/sample.bmp"
+    )
+    add_test(NAME test_${TEST_NAME} COMMAND test_${TEST_NAME})
+  endforeach()
+endif()
+
 include(GNUInstallDirs)
 
 # install library
@@ -58,6 +79,7 @@ install(TARGETS gSLICr_lib EXPORT ${PROJECT_NAME}
 
 # install header file hierarchy
 file(GLOB_RECURSE HEADER_FILES RELATIVE ${CMAKE_SOURCE_DIR} *.h)
+list(FILTER HEADER_FILES EXCLUDE REGEX "^test/")
 foreach(HEADER ${HEADER_FILES})
     string(REGEX MATCH "(.*)[/\\]" DIR ${HEADER})
     install(FILES ${HEADER} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/${PROJECT_NAME}/${DIR})
