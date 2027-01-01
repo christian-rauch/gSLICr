@@ -1,6 +1,6 @@
 // Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
 
-// segmentation of the sample image by the CPU implementation of the GPU pipeline
+// segmentation of the test images by the CPU implementation of the GPU pipeline
 
 #include <set>
 
@@ -15,13 +15,14 @@ using namespace gslicr_test;
 // different floating point contraction on other CPUs and compilers
 static const double max_mismatch_ratio = 0.01;
 
-class CPUSegmentation : public ::testing::TestWithParam<size_t>
+class CPUSegmentation : public ::testing::TestWithParam<segmentation_param>
 {
 protected:
 	void SetUp() override
 	{
-		image = cv::imread(sample_image_path(), cv::IMREAD_COLOR);
-		ASSERT_FALSE(image.empty()) << "cannot read " << sample_image_path();
+		const std::string image_path = test_images().at(std::get<0>(GetParam())).path;
+		image = cv::imread(image_path, cv::IMREAD_COLOR);
+		ASSERT_FALSE(image.empty()) << "cannot read " << image_path;
 		pixels = to_uchar4(image);
 	}
 
@@ -31,7 +32,7 @@ protected:
 
 TEST_P(CPUSegmentation, MatchesReference)
 {
-	const named_settings config = test_configurations(image.cols, image.rows).at(GetParam());
+	const named_settings config = test_configurations(image.cols, image.rows).at(std::get<1>(GetParam()));
 
 	cpu_slic slic(config.settings);
 	slic.perform_segmentation(pixels.data());
@@ -45,7 +46,7 @@ TEST_P(CPUSegmentation, MatchesReference)
 	EXPECT_LT(*used.rbegin(), no_spixels);
 	EXPECT_GT(used.size(), 0.9 * no_spixels);
 
-	const std::string reference_path = data_path("reference_" + config.name + ".png");
+	const std::string reference_path = reference_mask_path(GetParam());
 	if (update_reference())
 	{
 		ASSERT_TRUE(cv::imwrite(reference_path, labels));
@@ -59,13 +60,13 @@ TEST_P(CPUSegmentation, MatchesReference)
 
 	const int mismatches = count_mismatches(labels, reference);
 	RecordProperty("mismatches", mismatches);
-	std::cout << config.name << ": " << mismatches << " pixels differ from reference" << std::endl;
+	std::cout << param_name(GetParam()) << ": " << mismatches << " pixels differ from reference" << std::endl;
 	EXPECT_LE(mismatches, max_mismatch_ratio * labels.total());
 }
 
 TEST_P(CPUSegmentation, DrawBoundaries)
 {
-	const named_settings config = test_configurations(image.cols, image.rows).at(GetParam());
+	const named_settings config = test_configurations(image.cols, image.rows).at(std::get<1>(GetParam()));
 
 	cpu_slic slic(config.settings);
 	slic.perform_segmentation(pixels.data());
@@ -122,5 +123,6 @@ TEST(ClusterUpdate, CoversSearchWindow)
 	}
 }
 
-INSTANTIATE_TEST_SUITE_P(SampleImage, CPUSegmentation, ::testing::Range<size_t>(0, test_configurations(0, 0).size()),
-	[](const ::testing::TestParamInfo<size_t>& info) { return test_configurations(0, 0).at(info.param).name; });
+INSTANTIATE_TEST_SUITE_P(Images, CPUSegmentation,
+	::testing::Combine(::testing::Range<size_t>(0, test_images().size()), ::testing::Range<size_t>(0, test_configurations(0, 0).size())),
+	[](const ::testing::TestParamInfo<segmentation_param>& info) { return param_name(info.param); });

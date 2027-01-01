@@ -1,6 +1,6 @@
 // Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
 
-// segmentation of the sample image on the GPU, skipped without a CUDA device
+// segmentation of the test images on the GPU, skipped without a CUDA device
 
 #include <algorithm>
 #include <cstdio>
@@ -19,7 +19,7 @@ using namespace gslicr_test;
 // floating point contraction than the host compiler
 static const double max_mismatch_ratio = 0.03;
 
-class GPUSegmentation : public ::testing::TestWithParam<size_t>
+class GPUSegmentation : public ::testing::TestWithParam<segmentation_param>
 {
 protected:
 	void SetUp() override
@@ -31,11 +31,12 @@ protected:
 			GTEST_SKIP() << "no CUDA device available";
 		}
 
-		image = cv::imread(sample_image_path(), cv::IMREAD_COLOR);
-		ASSERT_FALSE(image.empty()) << "cannot read " << sample_image_path();
+		const std::string image_path = test_images().at(std::get<0>(GetParam())).path;
+		image = cv::imread(image_path, cv::IMREAD_COLOR);
+		ASSERT_FALSE(image.empty()) << "cannot read " << image_path;
 		pixels = to_uchar4(image);
 
-		config = test_configurations(image.cols, image.rows).at(GetParam());
+		config = test_configurations(image.cols, image.rows).at(std::get<1>(GetParam()));
 		engine.reset(new gSLICr::engines::core_engine(config.settings));
 		in_img.reset(new gSLICr::UChar4Image(config.settings.img_size, true, true));
 		std::copy(pixels.begin(), pixels.end(), in_img->GetData(MEMORYDEVICE_CPU));
@@ -71,7 +72,7 @@ TEST_P(GPUSegmentation, MatchesCPU)
 
 	const int mismatches = count_mismatches(labels, expected);
 	RecordProperty("mismatches", mismatches);
-	std::cout << config.name << ": " << mismatches << " pixels differ from CPU implementation" << std::endl;
+	std::cout << param_name(GetParam()) << ": " << mismatches << " pixels differ from CPU implementation" << std::endl;
 	EXPECT_LE(mismatches, max_mismatch_ratio * labels.total());
 }
 
@@ -79,13 +80,13 @@ TEST_P(GPUSegmentation, MatchesReference)
 {
 	const cv::Mat labels = segment();
 
-	const std::string reference_path = data_path("reference_" + config.name + ".png");
+	const std::string reference_path = reference_mask_path(GetParam());
 	const cv::Mat reference = cv::imread(reference_path, cv::IMREAD_UNCHANGED);
 	ASSERT_FALSE(reference.empty()) << "cannot read " << reference_path;
 
 	const int mismatches = count_mismatches(labels, reference);
 	RecordProperty("mismatches", mismatches);
-	std::cout << config.name << ": " << mismatches << " pixels differ from reference" << std::endl;
+	std::cout << param_name(GetParam()) << ": " << mismatches << " pixels differ from reference" << std::endl;
 	EXPECT_LE(mismatches, max_mismatch_ratio * labels.total());
 }
 
@@ -119,7 +120,7 @@ TEST_P(GPUSegmentation, WritePGM)
 {
 	const cv::Mat labels = segment();
 
-	const std::string path = testing::TempDir() + "gslicr_" + config.name + ".pgm";
+	const std::string path = testing::TempDir() + "gslicr_" + param_name(GetParam()) + ".pgm";
 	engine->Write_Seg_Res_To_PGM(path.c_str());
 	const cv::Mat pgm = cv::imread(path, cv::IMREAD_UNCHANGED);
 	std::remove(path.c_str());
@@ -129,5 +130,6 @@ TEST_P(GPUSegmentation, WritePGM)
 	EXPECT_EQ(count_mismatches(pgm, labels), 0);
 }
 
-INSTANTIATE_TEST_SUITE_P(SampleImage, GPUSegmentation, ::testing::Range<size_t>(0, test_configurations(0, 0).size()),
-	[](const ::testing::TestParamInfo<size_t>& info) { return test_configurations(0, 0).at(info.param).name; });
+INSTANTIATE_TEST_SUITE_P(Images, GPUSegmentation,
+	::testing::Combine(::testing::Range<size_t>(0, test_images().size()), ::testing::Range<size_t>(0, test_configurations(0, 0).size())),
+	[](const ::testing::TestParamInfo<segmentation_param>& info) { return param_name(info.param); });

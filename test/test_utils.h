@@ -3,6 +3,7 @@
 #pragma once
 
 #include <string>
+#include <tuple>
 #include <vector>
 #include <cstdlib>
 
@@ -22,6 +23,24 @@ namespace gslicr_test
 	inline std::string sample_image_path()
 	{
 		return std::string(GSLICR_SAMPLE_IMAGE);
+	}
+
+	struct named_image
+	{
+		std::string name;
+		std::string path;
+	};
+
+	// images with reference segmentation masks, see data/README.md
+	inline std::vector<named_image> test_images()
+	{
+		return {
+			{"sample", sample_image_path()},
+			// the sizes are not divisible by the block and superpixel sizes
+			{"chelsea", data_path("chelsea.png")},
+			{"coffee", data_path("coffee.png")},
+			{"rocket", data_path("rocket.png")},
+		};
 	}
 
 	// load a BGR image into gSLICr's RGBA layout, identical to 'load_image' in demo.cpp
@@ -72,6 +91,19 @@ namespace gslicr_test
 			// search window not divisible by the block size
 			{"xyz_size20", make_settings(width, height, gSLICr::XYZ, gSLICr::GIVEN_SIZE, 0, 20, true)},
 		};
+	}
+
+	// indices of the image and the configuration
+	typedef std::tuple<size_t, size_t> segmentation_param;
+
+	inline std::string param_name(const segmentation_param& param)
+	{
+		return test_images().at(std::get<0>(param)).name + "_" + test_configurations(0, 0).at(std::get<1>(param)).name;
+	}
+
+	inline std::string reference_mask_path(const segmentation_param& param)
+	{
+		return data_path("reference_" + param_name(param) + ".png");
 	}
 
 	inline cv::Mat labels_to_mat(const int* labels, int width, int height)
