@@ -103,3 +103,6 @@ install(EXPORT ${PROJECT_NAME}
     DESTINATION share/${PROJECT_NAME}/cmake
     FILE ${PROJECT_NAME}Config.cmake
 )
+
+# package manifest, used by ROS tools to find the package
+install(FILES package.xml DESTINATION share/gslicr)
