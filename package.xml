@@ -1,12 +1,12 @@
 <?xml version="1.0"?>
-<package format="2">
+<package format="3">
   <name>gslicr</name>
   <version>0.0.0</version>
   <description>This is the software bundle "gSLICr", a library for real-time superpixel segmentation written in C++ and CUDA.</description>
 
   <maintainer email="Christian.Rauch@ed.ac.uk">Christian Rauch</maintainer>
 
-  <license>TODO</license>
+  <license file="LICENCE">Isis Innovation gSLIC Licence</license>
 
   <url type="repository">https://github.com/carlren/gSLICr</url>
   <url type="website">https://arxiv.org/abs/1509.04232</url>

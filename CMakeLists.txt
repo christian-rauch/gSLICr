@@ -105,4 +105,4 @@ install(EXPORT ${PROJECT_NAME}
 )
 
 # package manifest, used by ROS tools to find the package
-install(FILES package.xml DESTINATION share/gslicr)
+install(FILES package.xml LICENCE DESTINATION share/gslicr)
