@@ -57,8 +57,8 @@ seg_engine_GPU::seg_engine_GPU(const settings& in_settings) : seg_engine(in_sett
 	Vector2i map_size = Vector2i(spixel_per_col, spixel_per_row);
 	spixel_map = new SpixelMap(map_size, true, true);
 
-	float total_pixel_to_search = (float)(spixel_size * spixel_size * 9);
-	no_grid_per_center = (int)ceil(total_pixel_to_search / (float)(BLOCK_DIM * BLOCK_DIM));
+	int no_blocks_per_line = search_window_blocks_per_line(spixel_size);
+	no_grid_per_center = no_blocks_per_line * no_blocks_per_line;
 
 	map_size.x *= no_grid_per_center;
 	accum_map = new ORUtils::Image<spixel_info>(map_size, true, true);
@@ -140,7 +140,7 @@ void gSLICr::engines::seg_engine_GPU::Update_Cluster_Center()
 	Vector2i map_size = spixel_map->noDims;
 	Vector2i img_size = cvt_img->noDims;
 
-	int no_blocks_per_line = spixel_size * 3 / BLOCK_DIM;
+	int no_blocks_per_line = search_window_blocks_per_line(spixel_size);
 
 	dim3 blockSize(BLOCK_DIM, BLOCK_DIM);
 	dim3 gridSize(map_size.x, map_size.y, no_grid_per_center);

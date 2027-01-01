@@ -70,6 +70,12 @@ _CPU_AND_GPU_CODE_ inline void cvt_img_space_shared(const gSLICr::Vector4u* inim
 	}
 }
 
+// number of thread blocks per line that cover the 3x3 superpixel search window in the cluster update
+_CPU_AND_GPU_CODE_ inline int search_window_blocks_per_line(int spixel_size)
+{
+	return (spixel_size * 3 + BLOCK_DIM - 1) / BLOCK_DIM;
+}
+
 _CPU_AND_GPU_CODE_ inline void init_cluster_centers_shared(const gSLICr::Vector4f* inimg, gSLICr::objects::spixel_info* out_spixel, gSLICr::Vector2i map_size, gSLICr::Vector2i img_size, int spixel_size, int x, int y)
 {
 	int cluster_idx = y * map_size.x + x;
