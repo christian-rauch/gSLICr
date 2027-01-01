@@ -288,28 +288,16 @@ __global__ void Update_Cluster_Center_device(const Vector4f* inimg, const int* i
 		}
 		__syncthreads();
 
-		if (local_id < 32)
+		// threads of a warp do not run in lock-step since the Volta architecture
+		for (int stride = 32; stride > 0; stride /= 2)
 		{
-			color_shared[local_id] += color_shared[local_id + 32];
-			color_shared[local_id] += color_shared[local_id + 16];
-			color_shared[local_id] += color_shared[local_id + 8];
-			color_shared[local_id] += color_shared[local_id + 4];
-			color_shared[local_id] += color_shared[local_id + 2];
-			color_shared[local_id] += color_shared[local_id + 1];
-
-			xy_shared[local_id] += xy_shared[local_id + 32];
-			xy_shared[local_id] += xy_shared[local_id + 16];
-			xy_shared[local_id] += xy_shared[local_id + 8];
-			xy_shared[local_id] += xy_shared[local_id + 4];
-			xy_shared[local_id] += xy_shared[local_id + 2];
-			xy_shared[local_id] += xy_shared[local_id + 1];
-
-			count_shared[local_id] += count_shared[local_id + 32];
-			count_shared[local_id] += count_shared[local_id + 16];
-			count_shared[local_id] += count_shared[local_id + 8];
-			count_shared[local_id] += count_shared[local_id + 4];
-			count_shared[local_id] += count_shared[local_id + 2];
-			count_shared[local_id] += count_shared[local_id + 1];
+			if (local_id < stride)
+			{
+				color_shared[local_id] += color_shared[local_id + stride];
+				xy_shared[local_id] += xy_shared[local_id + stride];
+				count_shared[local_id] += count_shared[local_id + stride];
+			}
+			__syncthreads();
 		}
 	}
 	__syncthreads();
