@@ -1,0 +1,74 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
+
+#include "common.glsl"
+
+// Every work group sums up the pixels of one superpixel in one block of its 3x3
+// superpixel search window. The work group id is (superpixel x, superpixel y, block).
+
+layout(std430, binding = 0) readonly buffer InImg { vec4 inimg[]; };
+layout(std430, binding = 1) readonly buffer InIdxImg { int in_idx_img[]; };
+layout(std430, binding = 2) writeonly buffer AccumMap { spixel_info accum_map[]; };
+
+const uint no_invocations = BLOCK_DIM * BLOCK_DIM;
+
+shared vec4 color_shared[no_invocations];
+shared vec2 xy_shared[no_invocations];
+shared int count_shared[no_invocations];
+
+void main()
+{
+	const uint local_id = gl_LocalInvocationIndex;
+	const ivec2 spixel = ivec2(gl_WorkGroupID.xy);
+	const int block = int(gl_WorkGroupID.z);
+	const int spixel_id = spixel.y * map_size.x + spixel.x;
+
+	vec4 color = vec4(0.0f);
+	vec2 xy = vec2(0.0f);
+	int count = 0;
+
+	// relative position in the search window
+	const ivec2 offset = ivec2(block % no_blocks_per_line, block / no_blocks_per_line) * BLOCK_DIM + ivec2(gl_LocalInvocationID.xy);
+
+	if (all(lessThan(offset, ivec2(spixel_size * 3))))
+	{
+		const ivec2 pos = (spixel - 1) * spixel_size + offset;
+		if (all(greaterThanEqual(pos, ivec2(0))) && all(lessThan(pos, img_size)))
+		{
+			const int img_idx = pos.y * img_size.x + pos.x;
+			if (in_idx_img[img_idx] == spixel_id)
+			{
+				color = inimg[img_idx];
+				xy = vec2(pos);
+				count = 1;
+			}
+		}
+	}
+
+	color_shared[local_id] = color;
+	xy_shared[local_id] = xy;
+	count_shared[local_id] = count;
+
+	// tree reduction, makes no assumption about the subgroup size
+	for (uint stride = no_invocations / 2; stride > 0; stride /= 2)
+	{
+		barrier();
+		if (local_id < stride)
+		{
+			color_shared[local_id] += color_shared[local_id + stride];
+			xy_shared[local_id] += xy_shared[local_id + stride];
+			count_shared[local_id] += count_shared[local_id + stride];
+		}
+	}
+
+	// the last sum is written by the same invocation that reads it
+	if (local_id == 0)
+	{
+		const int accum_map_idx = spixel_id * no_blocks_per_spixel + block;
+		accum_map[accum_map_idx].center = to_array(xy_shared[0]);
+		accum_map[accum_map_idx].color_info = to_array(color_shared[0]);
+		accum_map[accum_map_idx].no_pixels = count_shared[0];
+	}
+}

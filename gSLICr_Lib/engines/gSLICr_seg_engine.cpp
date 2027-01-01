@@ -11,6 +11,10 @@ using namespace gSLICr::engines;
 seg_engine::seg_engine(const objects::settings& in_settings)
 {
 	gSLICr_settings = in_settings;
+	source_img = NULL;
+	cvt_img = NULL;
+	idx_img = NULL;
+	spixel_map = NULL;
 }
 
 
@@ -37,7 +41,7 @@ void seg_engine::Perform_Segmentation(UChar4Image* in_img)
 	}
 
 	if(gSLICr_settings.do_enforce_connectivity) Enforce_Connectivity();
-	cudaDeviceSynchronize();
+	Synchronize();
 }
 
 

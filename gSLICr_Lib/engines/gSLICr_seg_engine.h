@@ -34,6 +34,9 @@ namespace gSLICr
 			virtual void Update_Cluster_Center() = 0;
 			virtual void Enforce_Connectivity() = 0;
 
+			// wait until all previous steps are finished
+			virtual void Synchronize() = 0;
+
 		public:
 
 			seg_engine(const objects::settings& in_settings );

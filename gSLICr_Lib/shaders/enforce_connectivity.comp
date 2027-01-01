@@ -1,0 +1,40 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
+
+#include "common.glsl"
+
+layout(std430, binding = 0) readonly buffer InIdxImg { int in_idx_img[]; };
+layout(std430, binding = 1) writeonly buffer OutIdxImg { int out_idx_img[]; };
+
+void main()
+{
+	const ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(pos, img_size))) return;
+
+	const int idx = pos.y * img_size.x + pos.x;
+	const int clable = in_idx_img[idx];
+
+	// don't suppress boundary
+	if (any(lessThanEqual(pos, ivec2(1))) || any(greaterThanEqual(pos, img_size - 2)))
+	{
+		out_idx_img[idx] = clable;
+		return;
+	}
+
+	int diff_count = 0;
+	int diff_lable = -1;
+
+	for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++)
+	{
+		const int nlable = in_idx_img[idx + j * img_size.x + i];
+		if (nlable != clable)
+		{
+			diff_lable = nlable;
+			diff_count++;
+		}
+	}
+
+	out_idx_img[idx] = diff_count >= 16 ? diff_lable : clable;
+}

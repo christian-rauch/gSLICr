@@ -1,0 +1,40 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
+
+#include "common.glsl"
+
+layout(std430, binding = 0) readonly buffer AccumMap { spixel_info accum_map[]; };
+layout(std430, binding = 1) writeonly buffer SpixelList { spixel_info spixel_list[]; };
+
+void main()
+{
+	const ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(pos, map_size))) return;
+
+	const int spixel_idx = pos.y * map_size.x + pos.x;
+
+	vec2 center = vec2(0.0f);
+	vec4 color = vec4(0.0f);
+	int no_pixels = 0;
+
+	for (int i = 0; i < no_blocks_per_spixel; i++)
+	{
+		const spixel_info accum = accum_map[spixel_idx * no_blocks_per_spixel + i];
+		center += get_center(accum);
+		color += get_color(accum);
+		no_pixels += accum.no_pixels;
+	}
+
+	if (no_pixels != 0)
+	{
+		center /= float(no_pixels);
+		color /= float(no_pixels);
+	}
+
+	// the id does not change
+	spixel_list[spixel_idx].center = to_array(center);
+	spixel_list[spixel_idx].color_info = to_array(color);
+	spixel_list[spixel_idx].no_pixels = no_pixels;
+}

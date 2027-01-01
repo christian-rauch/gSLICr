@@ -8,6 +8,11 @@
 #include "CUDADefines.h"
 #endif
 
+#ifdef COMPILE_WITH_VULKAN
+#include <memory>
+#include "VulkanBuffer.h"
+#endif
+
 #ifndef __METALC__
 
 #ifdef COMPILE_WITH_METAL
@@ -48,6 +53,11 @@ namespace ORUtils
 		void *data_metalBuffer;
 #endif
 
+#ifdef COMPILE_WITH_VULKAN
+		/** Memory on the GPU. Shaders access it via descriptors, data_cuda is not used. */
+		std::unique_ptr<VulkanBuffer> data_vulkan;
+#endif
+
 #endif
 	public:
 		enum MemoryCopyDirection { CPU_TO_CPU, CPU_TO_CUDA, CUDA_TO_CPU, CUDA_TO_CUDA };
@@ -85,6 +95,11 @@ namespace ORUtils
 		inline const void *GetMetalBuffer() const { return data_metalBuffer; }
 #endif
 
+#ifdef COMPILE_WITH_VULKAN
+		/** Get the GPU buffer or a null pointer if there is none. */
+		inline const VulkanBuffer* GetVulkanBuffer() const { return data_vulkan.get(); }
+#endif
+
 		/** Initialize an empty memory block of the given size,
 		on CPU only or GPU only or on both. CPU might also use the
 		Metal compatible allocator (i.e. with 16384 alignment).
@@ -94,6 +109,8 @@ namespace ORUtils
 			this->isAllocated_CPU = false;
 			this->isAllocated_CUDA = false;
 			this->isMetalCompatible = false;
+			this->data_cpu = NULL;
+			this->data_cuda = NULL;
 
 			Allocate(dataSize, allocate_CPU, allocate_CUDA, metalCompatible);
 			Clear();
@@ -108,6 +125,8 @@ namespace ORUtils
 			this->isAllocated_CPU = false;
 			this->isAllocated_CUDA = false;
 			this->isMetalCompatible = false;
+			this->data_cpu = NULL;
+			this->data_cuda = NULL;
 
 			switch (memoryType)
 			{
@@ -125,6 +144,9 @@ namespace ORUtils
 #ifndef COMPILE_WITHOUT_CUDA
 			if (isAllocated_CUDA) ORcudaSafeCall(cudaMemset(data_cuda, defaultValue, dataSize * sizeof(T)));
 #endif
+#ifdef COMPILE_WITH_VULKAN
+			if (data_vulkan) data_vulkan->Fill(defaultValue);
+#endif
 		}
 
 		/** Transfer data from CPU to GPU, if possible. */
@@ -133,12 +155,18 @@ namespace ORUtils
 			if (isAllocated_CUDA && isAllocated_CPU)
 				ORcudaSafeCall(cudaMemcpy(data_cuda, data_cpu, dataSize * sizeof(T), cudaMemcpyHostToDevice));
 #endif
+#ifdef COMPILE_WITH_VULKAN
+			if (data_vulkan && isAllocated_CPU) data_vulkan->CopyFromHost(data_cpu, dataSize * sizeof(T));
+#endif
 		}
 		/** Transfer data from GPU to CPU, if possible. */
 		void UpdateHostFromDevice() {
 #ifndef COMPILE_WITHOUT_CUDA
 			if (isAllocated_CUDA && isAllocated_CPU)
 				ORcudaSafeCall(cudaMemcpy(data_cpu, data_cuda, dataSize * sizeof(T), cudaMemcpyDeviceToHost));
+#endif
+#ifdef COMPILE_WITH_VULKAN
+			if (data_vulkan && isAllocated_CPU) data_vulkan->CopyToHost(data_cpu, dataSize * sizeof(T));
 #endif
 		}
 
@@ -159,6 +187,17 @@ namespace ORUtils
 				break;
 			case CUDA_TO_CUDA:
 				ORcudaSafeCall(cudaMemcpyAsync(this->data_cuda, source->data_cuda, source->dataSize * sizeof(T), cudaMemcpyDeviceToDevice));
+				break;
+#endif
+#ifdef COMPILE_WITH_VULKAN
+			case CPU_TO_CUDA:
+				RequireGPU(*this).CopyFromHost(source->data_cpu, source->dataSize * sizeof(T));
+				break;
+			case CUDA_TO_CPU:
+				RequireGPU(*source).CopyToHost(this->data_cpu, source->dataSize * sizeof(T));
+				break;
+			case CUDA_TO_CUDA:
+				RequireGPU(*this).CopyFrom(RequireGPU(*source), source->dataSize * sizeof(T));
 				break;
 #endif
 			default: break;
@@ -213,6 +252,10 @@ namespace ORUtils
 				ORcudaSafeCall(cudaMalloc((void**)&data_cuda, dataSize * sizeof(T)));
 				this->isAllocated_CUDA = allocate_CUDA;
 #endif
+#ifdef COMPILE_WITH_VULKAN
+				data_vulkan.reset(new VulkanBuffer(dataSize * sizeof(T)));
+				this->isAllocated_CUDA = allocate_CUDA;
+#endif
 			}
 		}
 
@@ -254,10 +297,23 @@ namespace ORUtils
 #ifndef COMPILE_WITHOUT_CUDA
 				ORcudaSafeCall(cudaFree(data_cuda));
 #endif
+#ifdef COMPILE_WITH_VULKAN
+				data_vulkan.reset();
+#endif
 				isAllocated_CUDA = false;
 			}
 		}
 
+#ifdef COMPILE_WITH_VULKAN
+	private:
+		static VulkanBuffer& RequireGPU(const MemoryBlock<T>& block)
+		{
+			if (!block.data_vulkan) DIEWITHEXCEPTION("memory block is not allocated on the GPU");
+			return *block.data_vulkan;
+		}
+
+	public:
+#endif
 		// Suppress the default copy constructor and assignment operator
 		MemoryBlock(const MemoryBlock&);
 		MemoryBlock& operator=(const MemoryBlock&);

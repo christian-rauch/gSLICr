@@ -2,7 +2,7 @@
 <package format="3">
   <name>gslicr</name>
   <version>0.0.0</version>
-  <description>This is the software bundle "gSLICr", a library for real-time superpixel segmentation written in C++ and CUDA.</description>
+  <description>This is the software bundle "gSLICr", a library for real-time superpixel segmentation written in C++ with Vulkan compute shaders.</description>
 
   <maintainer email="Christian.Rauch@ed.ac.uk">Christian Rauch</maintainer>
 
@@ -17,7 +17,10 @@
 
   <buildtool_depend>cmake</buildtool_depend>
 
+  <build_depend>glslc</build_depend>
+
   <depend>libopencv-dev</depend>
+  <depend>libvulkan-dev</depend>
 
   <test_depend>gtest</test_depend>
 

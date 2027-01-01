@@ -165,6 +165,11 @@ void gSLICr::engines::seg_engine_GPU::Enforce_Connectivity()
 	Enforce_Connectivity_device << <gridSize, blockSize >> >(tmp_idx_ptr, idx_ptr, img_size);
 }
 
+void gSLICr::engines::seg_engine_GPU::Synchronize()
+{
+	cudaDeviceSynchronize();
+}
+
 void gSLICr::engines::seg_engine_GPU::Draw_Segmentation_Result(UChar4Image* out_img)
 {
 	Vector4u* inimg_ptr = source_img->GetData(MEMORYDEVICE_CUDA);

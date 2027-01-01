@@ -1,0 +1,27 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
+
+#include "common.glsl"
+
+layout(std430, binding = 0) readonly buffer IdxImg { int idx_img[]; };
+layout(std430, binding = 1) readonly buffer SourceImg { uint sourceimg[]; };
+layout(std430, binding = 2) writeonly buffer OutImg { uint outimg[]; };
+
+void main()
+{
+	const ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+	if (any(equal(pos, ivec2(0))) || any(greaterThan(pos, img_size - 2))) return;
+
+	const int idx = pos.y * img_size.x + pos.x;
+	const int lable = idx_img[idx];
+
+	const bool boundary = lable != idx_img[idx + 1]
+	                   || lable != idx_img[idx - 1]
+	                   || lable != idx_img[idx - img_size.x]
+	                   || lable != idx_img[idx + img_size.x];
+
+	// Vector4u(255, 0, 0, 0) on the boundary
+	outimg[idx] = boundary ? 0x000000FFu : sourceimg[idx];
+}

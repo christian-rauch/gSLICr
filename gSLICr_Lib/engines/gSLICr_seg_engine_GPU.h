@@ -21,6 +21,7 @@ namespace gSLICr
 			void Find_Center_Association();
 			void Update_Cluster_Center();
 			void Enforce_Connectivity();
+			void Synchronize();
 
 		public:
 

@@ -1,0 +1,28 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
+
+#include "common.glsl"
+
+layout(std430, binding = 0) readonly buffer InImg { vec4 inimg[]; };
+layout(std430, binding = 1) writeonly buffer OutSpixel { spixel_info out_spixel[]; };
+
+void main()
+{
+	const ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(pos, map_size))) return;
+
+	const int cluster_idx = pos.y * map_size.x + pos.x;
+
+	ivec2 img_pos = pos * spixel_size + spixel_size / 2;
+	if (img_pos.x >= img_size.x) img_pos.x = (pos.x * spixel_size + img_size.x) / 2;
+	if (img_pos.y >= img_size.y) img_pos.y = (pos.y * spixel_size + img_size.y) / 2;
+
+	// TODO: go one step towards gradients direction
+
+	out_spixel[cluster_idx].id = cluster_idx;
+	out_spixel[cluster_idx].center = to_array(vec2(img_pos));
+	out_spixel[cluster_idx].color_info = to_array(inimg[img_pos.y * img_size.x + img_pos.x]);
+	out_spixel[cluster_idx].no_pixels = 0;
+}
