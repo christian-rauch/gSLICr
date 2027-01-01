@@ -68,6 +68,14 @@ TEST(ColourConversion, CIELab)
 	EXPECT_NEAR(out.z, 0.0f, 0.01f);
 }
 
+// the compiler may round differently in each inlined copy of a function
+static void expect_near(const Vector4f& a, const Vector4f& b, float tolerance)
+{
+	EXPECT_NEAR(a.x, b.x, tolerance);
+	EXPECT_NEAR(a.y, b.y, tolerance);
+	EXPECT_NEAR(a.z, b.z, tolerance);
+}
+
 TEST(ColourConversion, ConvertImageSpace)
 {
 	const Vector2i size(2, 1);
@@ -82,11 +90,11 @@ TEST(ColourConversion, ConvertImageSpace)
 	Vector4f expected;
 	for (int x = 0; x < 2; x++) cvt_img_space_shared(in, out, size, x, 0, XYZ);
 	rgb2xyz(in[1], expected);
-	EXPECT_EQ(out[1].toVector3(), expected.toVector3());
+	expect_near(out[1], expected, 1e-6f);
 
 	for (int x = 0; x < 2; x++) cvt_img_space_shared(in, out, size, x, 0, CIELAB);
 	rgb2CIELab(in[1], expected);
-	EXPECT_EQ(out[1].toVector3(), expected.toVector3());
+	expect_near(out[1], expected, 1e-3f);
 }
 
 TEST(Clustering, InitClusterCenters)
