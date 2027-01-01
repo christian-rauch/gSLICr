@@ -46,7 +46,7 @@ gSLICr_Lib/gSLICr.h
 list(APPEND "-ftree-vectorize")
 SOURCE_GROUP(engines FILES ${GSLICR_LIB})
 
-add_library(gSLICr_lib ${GSLICR_LIB} NVTimer.h)
+add_library(gSLICr_lib ${GSLICR_LIB})
 target_link_libraries(gSLICr_lib ${CUDA_LIBRARY})
 target_compile_features(gSLICr_lib PUBLIC cxx_std_11)
 set_target_properties(gSLICr_lib

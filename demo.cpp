@@ -1,10 +1,10 @@
 // Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
 
-#include <time.h>
 #include <stdio.h>
+#include <chrono>
+#include <iostream>
 
 #include "gSLICr_Lib/gSLICr.h"
-#include "NVTimer.h"
 
 #include "opencv2/highgui/highgui.hpp"
 #include "opencv2/core/core.hpp"
@@ -78,8 +78,6 @@ int main()
 	Mat oldFrame, frame;
 	Mat boundry_draw_frame; boundry_draw_frame.create(s, CV_8UC3);
 
-    StopWatchInterface *my_timer; sdkCreateTimer(&my_timer);
-    
 	int key; int save_count = 0;
 	while (cap.read(oldFrame))
 	{
@@ -87,10 +85,10 @@ int main()
 		
 		load_image(frame, in_img);
         
-        sdkResetTimer(&my_timer); sdkStartTimer(&my_timer);
+		const auto start = chrono::steady_clock::now();
 		gSLICr_engine->Process_Frame(in_img);
-        sdkStopTimer(&my_timer); 
-        cout<<"\rsegmentation in:["<<sdkGetTimerValue(&my_timer)<<"]ms"<<flush;
+		const chrono::duration<float, milli> duration = chrono::steady_clock::now() - start;
+		cout<<"\rsegmentation in:["<<duration.count()<<"]ms"<<flush;
         
 		gSLICr_engine->Draw_Segmentation_Result(out_img);
 		
