@@ -61,7 +61,7 @@ namespace ORUtils {
 		////////////////////////////////////////////////////////
 		//  Constructors
 		////////////////////////////////////////////////////////
-		_CPU_AND_GPU_CODE_ Vector2(){} // Default constructor
+		Vector2() = default; // Default constructor
 		_CPU_AND_GPU_CODE_ Vector2(const T &t) { this->x = t; this->y = t; } // Scalar constructor
 		_CPU_AND_GPU_CODE_ Vector2(const T *tp) { this->x = tp[0]; this->y = tp[1]; } // Construct from array			            
 		_CPU_AND_GPU_CODE_ Vector2(const T v0, const T v1) { this->x = v0; this->y = v1; } // Construct from explicit values
@@ -201,7 +201,7 @@ namespace ORUtils {
 		////////////////////////////////////////////////////////
 		//  Constructors
 		////////////////////////////////////////////////////////
-		_CPU_AND_GPU_CODE_ Vector3(){} // Default constructor
+		Vector3() = default; // Default constructor
 		_CPU_AND_GPU_CODE_ Vector3(const T &t)	{ this->x = t; this->y = t; this->z = t; } // Scalar constructor
 		_CPU_AND_GPU_CODE_ Vector3(const T *tp) { this->x = tp[0]; this->y = tp[1]; this->z = tp[2]; } // Construct from array
 		_CPU_AND_GPU_CODE_ Vector3(const T v0, const T v1, const T v2) { this->x = v0; this->y = v1; this->z = v2; } // Construct from explicit values
@@ -385,7 +385,7 @@ namespace ORUtils {
 		//  Constructors
 		////////////////////////////////////////////////////////
 
-		_CPU_AND_GPU_CODE_ Vector4() {} // Default constructor
+		Vector4() = default; // Default constructor
 		_CPU_AND_GPU_CODE_ Vector4(const T &t) { this->x = t; this->y = t; this->z = t; this->w = t; } //Scalar constructor
 		_CPU_AND_GPU_CODE_ Vector4(const T *tp) { this->x = tp[0]; this->y = tp[1]; this->z = tp[2]; this->w = tp[3]; } // Construct from array
 		_CPU_AND_GPU_CODE_ Vector4(const T v0, const T v1, const T v2, const T v3) { this->x = v0; this->y = v1; this->z = v2; this->w = v3; } // Construct from explicit values
@@ -527,7 +527,7 @@ namespace ORUtils {
 		//  Constructors
 		////////////////////////////////////////////////////////
 
-		_CPU_AND_GPU_CODE_ Vector6() {} // Default constructor
+		Vector6() = default; // Default constructor
 		_CPU_AND_GPU_CODE_ Vector6(const T &t) { this->v[0] = t; this->v[1] = t; this->v[2] = t; this->v[3] = t; this->v[4] = t; this->v[5] = t; } //Scalar constructor
 		_CPU_AND_GPU_CODE_ Vector6(const T *tp) { this->v[0] = tp[0]; this->v[1] = tp[1]; this->v[2] = tp[2]; this->v[3] = tp[3]; this->v[4] = tp[4]; this->v[5] = tp[5]; } // Construct from array
 		_CPU_AND_GPU_CODE_ Vector6(const T v0, const T v1, const T v2, const T v3, const T v4, const T v5) { this->v[0] = v0; this->v[1] = v1; this->v[2] = v2; this->v[3] = v3; this->v[4] = v4; this->v[5] = v5; } // Construct from explicit values

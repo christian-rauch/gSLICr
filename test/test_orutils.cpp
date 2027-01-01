@@ -1,10 +1,25 @@
 // Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
 
+#include <type_traits>
+
 #include <gtest/gtest.h>
 
 #include "gSLICr_Lib/gSLICr_defines.h"
+#include "gSLICr_Lib/objects/gSLICr_spixel_info.h"
 
 using namespace gSLICr;
+
+// trivial types can be used in CUDA shared memory and be cleared by memset
+TEST(Vector, TrivialTypes)
+{
+	EXPECT_TRUE(std::is_trivial<Vector2i>::value);
+	EXPECT_TRUE(std::is_trivial<Vector2f>::value);
+	EXPECT_TRUE(std::is_trivial<Vector3f>::value);
+	EXPECT_TRUE(std::is_trivial<Vector4f>::value);
+	EXPECT_TRUE(std::is_trivial<Vector4u>::value);
+	EXPECT_TRUE(std::is_trivial<ORUtils::Vector6<float>>::value);
+	EXPECT_TRUE(std::is_trivial<gSLICr::objects::spixel_info>::value);
+}
 
 TEST(Vector2, DivideAssignScalar)
 {
