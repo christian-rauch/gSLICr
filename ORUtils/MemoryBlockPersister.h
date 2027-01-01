@@ -28,14 +28,14 @@ public:
   static void LoadMemoryBlock(const std::string& filename, ORUtils::MemoryBlock<T>& block, MemoryDeviceType memoryDeviceType)
   {
     int blockSize = ReadBlockSize(filename);
-    if(memoryDeviceType == MEMORYDEVICE_CUDA)
+    if(memoryDeviceType == MEMORYDEVICE_GPU)
     {
       // If we're loading into a block on the GPU, first try and read the data into a temporary block on the CPU.
       ORUtils::MemoryBlock<T> cpuBlock(block.dataSize, MEMORYDEVICE_CPU);
       ReadBlockData(filename, cpuBlock, blockSize);
 
       // Then copy the data across to the GPU.
-      block.SetFrom(&cpuBlock, ORUtils::MemoryBlock<T>::CPU_TO_CUDA);
+      block.SetFrom(&cpuBlock, ORUtils::MemoryBlock<T>::CPU_TO_GPU);
     }
     else
     {
@@ -89,11 +89,11 @@ public:
     std::ofstream fs(filename.c_str(), std::ios::binary);
     if(!fs) throw std::runtime_error("Could not open " + filename + " for writing");
 
-    if(memoryDeviceType == MEMORYDEVICE_CUDA)
+    if(memoryDeviceType == MEMORYDEVICE_GPU)
     {
       // If we are saving the memory block from the GPU, first make a CPU copy of it.
       ORUtils::MemoryBlock<T> cpuBlock(block.dataSize, MEMORYDEVICE_CPU);
-      cpuBlock.SetFrom(&block, ORUtils::MemoryBlock<T>::CUDA_TO_CPU);
+      cpuBlock.SetFrom(&block, ORUtils::MemoryBlock<T>::GPU_TO_CPU);
 
       // Then write the CPU copy to disk.
       WriteBlock(fs, cpuBlock);

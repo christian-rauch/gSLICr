@@ -2,9 +2,9 @@
 
 #pragma once
 
-// CPU implementation of the GPU segmentation pipeline in gSLICr_seg_engine_GPU.cu.
-// It calls the same shared functions as the CUDA kernels and replicates the
-// block structure and the reduction order of 'Update_Cluster_Center_device'.
+// CPU implementation of the GPU segmentation pipeline in gSLICr_Lib/shaders.
+// It uses the functions in gSLICr_seg_engine_shared.h and replicates the
+// block structure and the reduction order of 'update_cluster_center.comp'.
 
 #include <cmath>
 #include <vector>

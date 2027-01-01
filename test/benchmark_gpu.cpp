@@ -37,11 +37,7 @@ static timing measure(int no_warmup, int no_runs, const std::function<void()>& r
 
 int main(int argc, char** argv)
 {
-#ifdef COMPILE_WITH_VULKAN
 	std::printf("Vulkan: %s\n", ORUtils::VulkanDeviceName().c_str());
-#else
-	std::printf("CUDA\n");
-#endif
 	std::printf("%-20s %10s %12s %12s %12s %12s\n", "configuration", "size", "GPU median", "GPU p95", "CPU median", "mismatches");
 
 	const cv::Mat sample = cv::imread(sample_image_path(), cv::IMREAD_COLOR);

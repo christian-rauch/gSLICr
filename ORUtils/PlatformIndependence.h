@@ -4,17 +4,9 @@
 #include <cstdio>
 #include <stdexcept>
 
-#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
-#define _CPU_AND_GPU_CODE_ __device__	// for CUDA device code
-#else
-#define _CPU_AND_GPU_CODE_ 
-#endif
-
-#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
-#define _CPU_AND_GPU_CONSTANT_ __constant__	// for CUDA device code
-#else
+// functions that are also implemented in the shaders
+#define _CPU_AND_GPU_CODE_
 #define _CPU_AND_GPU_CONSTANT_
-#endif
 
 #if defined(__METALC__) // for METAL device code
 #define THREADPTR(x) thread x

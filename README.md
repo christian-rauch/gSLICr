@@ -2,7 +2,7 @@
 
 ![sample](sample.bmp)
 
-This is the software bundle "gSLICr", a library for real-time superpixel segmentation written in C++ and CUDA. The current version is maintained by:
+This is the software bundle "gSLICr", a library for real-time superpixel segmentation written in C++ with Vulkan compute shaders. The current version is maintained by:
 
   [Carl Yuheng Ren](http://www.carlyuheng.com/) : <carl@robots.ox.ac.uk>  
   [Victor Adrian Prisacariu](http://www.robots.ox.ac.uk/~victor/) : <victor@robots.ox.ac.uk>  
@@ -31,12 +31,8 @@ Several 3rd party libraries are needed for compiling gSLICr. The given version n
     available at http://www.cmake.org/
 
   - Vulkan (version 1.1 or later) and the shader compiler glslc  
-    REQUIRED for the default GPU implementation, which runs on GPUs of any vendor  
+    REQUIRED for all GPU accelerated code, which runs on GPUs of any vendor  
     available in the packages `libvulkan-dev` and `glslc` on Ubuntu or in the Vulkan SDK at https://vulkan.lunarg.com
-
-  - CUDA  
-    OPTIONAL, only for the previous CUDA implementation  
-    available at https://developer.nvidia.com/cuda-downloads
 
   - OpenCV (e.g. version 3.0)  
     REQUIRED if you want to run the demo, where it is used for reading camera input and displaying UI
@@ -50,11 +46,6 @@ Several 3rd party libraries are needed for compiling gSLICr. The given version n
   $ cd build
   $ cmake /path/to/gSLICr
   $ make
-```
-
-  The Vulkan implementation is built by default. Set the CUDA compiler to build the CUDA implementation instead:
-```
-  $ cmake -D CMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc /path/to/gSLICr
 ```
 
   The first suitable Vulkan device is used and discrete GPUs are preferred. Set the environment variable `GSLICR_VULKAN_DEVICE` to the index of a device in `vulkaninfo --summary` to select another one.

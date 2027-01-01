@@ -8,11 +8,7 @@ using namespace std;
 
 gSLICr::engines::core_engine::core_engine(const objects::settings& in_settings)
 {
-#ifdef COMPILE_WITH_VULKAN
 	slic_seg_engine = new seg_engine_Vulkan(in_settings);
-#else
-	slic_seg_engine = new seg_engine_GPU(in_settings);
-#endif
 }
 
 gSLICr::engines::core_engine::~core_engine()

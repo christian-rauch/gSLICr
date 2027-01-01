@@ -9,7 +9,7 @@
 
 using namespace gSLICr;
 
-// trivial types can be used in CUDA shared memory and be cleared by memset
+// trivial types can be copied to the GPU and be cleared by memset
 TEST(Vector, TrivialTypes)
 {
 	EXPECT_TRUE(std::is_trivial<Vector2i>::value);

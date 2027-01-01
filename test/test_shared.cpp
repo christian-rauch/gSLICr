@@ -1,6 +1,6 @@
 // Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
 
-// tests of the functions shared between the CPU and the CUDA kernels
+// tests of the functions that are also implemented in the shaders
 
 #include <vector>
 

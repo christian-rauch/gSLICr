@@ -1,34 +1,11 @@
 cmake_minimum_required(VERSION 3.10)
 
-# use the default architecture of the CUDA compiler unless CMAKE_CUDA_ARCHITECTURES is set
-if(POLICY CMP0104)
-  cmake_policy(SET CMP0104 NEW)
-endif()
-if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-  set(CMAKE_CUDA_ARCHITECTURES OFF)
-endif()
-
 project(gSLICr LANGUAGES CXX)
 
-# Setting the CUDA compiler selects the CUDA implementation
-if(CMAKE_CUDA_COMPILER)
-  set(GSLICR_DEFAULT_BACKEND CUDA)
-else()
-  set(GSLICR_DEFAULT_BACKEND VULKAN)
-endif()
-set(GSLICR_BACKEND ${GSLICR_DEFAULT_BACKEND} CACHE STRING "GPU implementation (VULKAN or CUDA)")
-set_property(CACHE GSLICR_BACKEND PROPERTY STRINGS VULKAN CUDA)
-
-if(GSLICR_BACKEND STREQUAL "CUDA")
-  enable_language(CUDA)
-elseif(GSLICR_BACKEND STREQUAL "VULKAN")
-  find_package(Vulkan REQUIRED)
-  find_program(GLSLC_EXECUTABLE glslc HINTS $ENV{VULKAN_SDK}/bin)
-  if(NOT GLSLC_EXECUTABLE)
-    message(FATAL_ERROR "The shader compiler glslc is required to build the Vulkan shaders")
-  endif()
-else()
-  message(FATAL_ERROR "Unknown GSLICR_BACKEND '${GSLICR_BACKEND}', use VULKAN or CUDA")
+find_package(Vulkan REQUIRED)
+find_program(GLSLC_EXECUTABLE glslc HINTS $ENV{VULKAN_SDK}/bin)
+if(NOT GLSLC_EXECUTABLE)
+  message(FATAL_ERROR "The shader compiler glslc is required to build the Vulkan shaders")
 endif()
 
 IF(MSVC_IDE)
@@ -40,15 +17,8 @@ ELSE(MSVC_IDE)
   set(CMAKE_CXX_FLAGS "-fPIC -O3 -march=native ${CFLAGS_WARN} ${CMAKE_CXX_FLAGS}")
 ENDIF(MSVC_IDE)
 
-if(APPLE)
-  set(CUDA_HOST_COMPILER /usr/bin/clang)
-endif(APPLE)
-
 find_package(OpenCV REQUIRED)
 
-if(GSLICR_BACKEND STREQUAL "CUDA")
-  include_directories(${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES})
-endif()
 include_directories(${OpenCV_INCLUDE_DIRS})
 add_subdirectory(ORUtils)
 
@@ -56,51 +26,41 @@ set(GSLICR_LIB
 gSLICr_Lib/engines/gSLICr_core_engine.h
 gSLICr_Lib/engines/gSLICr_seg_engine.h
 gSLICr_Lib/engines/gSLICr_seg_engine_shared.h
+gSLICr_Lib/engines/gSLICr_seg_engine_Vulkan.h
 gSLICr_Lib/engines/gSLICr_core_engine.cpp
 gSLICr_Lib/engines/gSLICr_seg_engine.cpp
+gSLICr_Lib/engines/gSLICr_seg_engine_Vulkan.cpp
 gSLICr_Lib/objects/gSLICr_settings.h
 gSLICr_Lib/objects/gSLICr_spixel_info.h
 gSLICr_Lib/gSLICr_defines.h
 gSLICr_Lib/gSLICr.h
+ORUtils/VulkanBuffer.h
+ORUtils/VulkanContext.h
+ORUtils/VulkanContext.cpp
 )
 
-if(GSLICR_BACKEND STREQUAL "CUDA")
-  list(APPEND GSLICR_LIB
-    gSLICr_Lib/engines/gSLICr_seg_engine_GPU.h
-    gSLICr_Lib/engines/gSLICr_seg_engine_GPU.cu
+# compile the shaders to SPIR-V, which is embedded into the library
+set(SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/gSLICr_Lib/shaders)
+set(SPIRV_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
+file(MAKE_DIRECTORY ${SPIRV_DIR})
+foreach(SHADER
+    cvt_img_space
+    init_cluster_centers
+    find_center_association
+    update_cluster_center
+    finalize_reduction_result
+    enforce_connectivity
+    draw_segmentation_result)
+  add_custom_command(
+    OUTPUT ${SPIRV_DIR}/${SHADER}.comp.inc
+    COMMAND ${GLSLC_EXECUTABLE} --target-env=vulkan1.1 -O -Werror -mfmt=num
+            -o ${SPIRV_DIR}/${SHADER}.comp.inc ${SHADER_DIR}/${SHADER}.comp
+    DEPENDS ${SHADER_DIR}/${SHADER}.comp ${SHADER_DIR}/common.glsl
+    COMMENT "Compiling shader ${SHADER}.comp"
+    VERBATIM
   )
-else()
-  list(APPEND GSLICR_LIB
-    gSLICr_Lib/engines/gSLICr_seg_engine_Vulkan.h
-    gSLICr_Lib/engines/gSLICr_seg_engine_Vulkan.cpp
-    ORUtils/VulkanBuffer.h
-    ORUtils/VulkanContext.h
-    ORUtils/VulkanContext.cpp
-  )
-
-  # compile the shaders to SPIR-V, which is embedded into the library
-  set(SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/gSLICr_Lib/shaders)
-  set(SPIRV_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
-  file(MAKE_DIRECTORY ${SPIRV_DIR})
-  foreach(SHADER
-      cvt_img_space
-      init_cluster_centers
-      find_center_association
-      update_cluster_center
-      finalize_reduction_result
-      enforce_connectivity
-      draw_segmentation_result)
-    add_custom_command(
-      OUTPUT ${SPIRV_DIR}/${SHADER}.comp.inc
-      COMMAND ${GLSLC_EXECUTABLE} --target-env=vulkan1.1 -O -Werror -mfmt=num
-              -o ${SPIRV_DIR}/${SHADER}.comp.inc ${SHADER_DIR}/${SHADER}.comp
-      DEPENDS ${SHADER_DIR}/${SHADER}.comp ${SHADER_DIR}/common.glsl
-      COMMENT "Compiling shader ${SHADER}.comp"
-      VERBATIM
-    )
-    list(APPEND GSLICR_LIB ${SPIRV_DIR}/${SHADER}.comp.inc)
-  endforeach()
-endif()
+  list(APPEND GSLICR_LIB ${SPIRV_DIR}/${SHADER}.comp.inc)
+endforeach()
 
 SOURCE_GROUP(engines FILES ${GSLICR_LIB})
 
@@ -109,13 +69,8 @@ target_compile_features(gSLICr_lib PUBLIC cxx_std_11)
 set_target_properties(gSLICr_lib
   PROPERTIES POSITION_INDEPENDENT_CODE ON
 )
-if(GSLICR_BACKEND STREQUAL "CUDA")
-  set_target_properties(gSLICr_lib PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
-else()
-  target_compile_definitions(gSLICr_lib PUBLIC COMPILE_WITHOUT_CUDA COMPILE_WITH_VULKAN)
-  target_include_directories(gSLICr_lib PRIVATE ${SPIRV_DIR})
-  target_link_libraries(gSLICr_lib PRIVATE Vulkan::Vulkan)
-endif()
+target_include_directories(gSLICr_lib PRIVATE ${SPIRV_DIR})
+target_link_libraries(gSLICr_lib PRIVATE Vulkan::Vulkan)
 
 add_executable(demo demo.cpp)
 target_link_libraries(demo gSLICr_lib ${OpenCV_LIBS})
@@ -149,7 +104,7 @@ if(BUILD_TESTING)
   )
 
   # the shaders do not fuse multiplications and additions, so the CPU implementation must not do it either
-  if(GSLICR_BACKEND STREQUAL "VULKAN" AND NOT MSVC)
+  if(NOT MSVC)
     target_compile_options(test_gpu PRIVATE -ffp-contract=off)
     target_compile_options(benchmark_gpu PRIVATE -ffp-contract=off)
   endif()
@@ -181,12 +136,11 @@ install(EXPORT ${PROJECT_NAME}
     DESTINATION share/${PROJECT_NAME}/cmake
     FILE ${PROJECT_NAME}Targets.cmake
 )
-file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Config.cmake "include(CMakeFindDependencyMacro)\n")
-if(GSLICR_BACKEND STREQUAL "VULKAN")
-  file(APPEND ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Config.cmake "find_dependency(Vulkan)\n")
-endif()
-file(APPEND ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Config.cmake
-  "include(\${CMAKE_CURRENT_LIST_DIR}/${PROJECT_NAME}Targets.cmake)\n")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Config.cmake
+"include(CMakeFindDependencyMacro)
+find_dependency(Vulkan)
+include(\${CMAKE_CURRENT_LIST_DIR}/${PROJECT_NAME}Targets.cmake)
+")
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Config.cmake
   DESTINATION share/${PROJECT_NAME}/cmake
 )

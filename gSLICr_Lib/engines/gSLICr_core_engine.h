@@ -1,11 +1,7 @@
 // Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
 
 #pragma once
-#ifdef COMPILE_WITH_VULKAN
 #include "gSLICr_seg_engine_Vulkan.h"
-#else
-#include "gSLICr_seg_engine_GPU.h"
-#endif
 
 
 namespace gSLICr

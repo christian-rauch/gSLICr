@@ -4,14 +4,9 @@
 
 #include "PlatformIndependence.h"
 
-#ifndef COMPILE_WITHOUT_CUDA
-#include "CUDADefines.h"
-#endif
 
-#ifdef COMPILE_WITH_VULKAN
 #include <memory>
 #include "VulkanBuffer.h"
-#endif
 
 #ifndef __METALC__
 
@@ -26,7 +21,7 @@
 
 #ifndef MEMORY_DEVICE_TYPE
 #define MEMORY_DEVICE_TYPE
-enum MemoryDeviceType { MEMORYDEVICE_CPU, MEMORYDEVICE_CUDA };
+enum MemoryDeviceType { MEMORYDEVICE_CPU, MEMORYDEVICE_GPU };
 #endif 
 
 namespace ORUtils
@@ -39,13 +34,10 @@ namespace ORUtils
 	{
 	protected:
 #ifndef __METALC__
-		bool isAllocated_CPU, isAllocated_CUDA, isMetalCompatible;
+		bool isAllocated_CPU, isAllocated_GPU, isMetalCompatible;
 #endif
 		/** Pointer to memory on CPU host. */
 		DEVICEPTR(T)* data_cpu;
-
-		/** Pointer to memory on GPU, if available. */
-		DEVICEPTR(T)* data_cuda;
 
 #ifndef __METALC__
 
@@ -53,37 +45,35 @@ namespace ORUtils
 		void *data_metalBuffer;
 #endif
 
-#ifdef COMPILE_WITH_VULKAN
-		/** Memory on the GPU. Shaders access it via descriptors, data_cuda is not used. */
+		/** Memory on the GPU. Shaders access it via descriptors. */
 		std::unique_ptr<VulkanBuffer> data_vulkan;
-#endif
 
 #endif
 	public:
-		enum MemoryCopyDirection { CPU_TO_CPU, CPU_TO_CUDA, CUDA_TO_CPU, CUDA_TO_CUDA };
+		enum MemoryCopyDirection { CPU_TO_CPU, CPU_TO_GPU, GPU_TO_CPU, GPU_TO_GPU };
 
 		/** Total number of allocated entries in the data array. */
 		size_t dataSize;
 
-		/** Get the data pointer on CPU or GPU. */
+		/** Get the data pointer on the CPU. Throws for the GPU, use GetVulkanBuffer() instead. */
 		inline DEVICEPTR(T)* GetData(MemoryDeviceType memoryType)
 		{
 			switch (memoryType)
 			{
 			case MEMORYDEVICE_CPU: return data_cpu;
-			case MEMORYDEVICE_CUDA: return data_cuda;
+			case MEMORYDEVICE_GPU: DIEWITHEXCEPTION("GPU memory has no host pointer, use GetVulkanBuffer()");
 			}
 
 			return 0;
 		}
 
-		/** Get the data pointer on CPU or GPU. */
+		/** Get the data pointer on the CPU. Throws for the GPU, use GetVulkanBuffer() instead. */
 		inline const DEVICEPTR(T)* GetData(MemoryDeviceType memoryType) const
 		{
 			switch (memoryType)
 			{
 			case MEMORYDEVICE_CPU: return data_cpu;
-			case MEMORYDEVICE_CUDA: return data_cuda;
+			case MEMORYDEVICE_GPU: DIEWITHEXCEPTION("GPU memory has no host pointer, use GetVulkanBuffer()");
 			}
 
 			return 0;
@@ -95,24 +85,21 @@ namespace ORUtils
 		inline const void *GetMetalBuffer() const { return data_metalBuffer; }
 #endif
 
-#ifdef COMPILE_WITH_VULKAN
 		/** Get the GPU buffer or a null pointer if there is none. */
 		inline const VulkanBuffer* GetVulkanBuffer() const { return data_vulkan.get(); }
-#endif
 
 		/** Initialize an empty memory block of the given size,
 		on CPU only or GPU only or on both. CPU might also use the
 		Metal compatible allocator (i.e. with 16384 alignment).
 		*/
-		MemoryBlock(size_t dataSize, bool allocate_CPU, bool allocate_CUDA, bool metalCompatible = true)
+		MemoryBlock(size_t dataSize, bool allocate_CPU, bool allocate_GPU, bool metalCompatible = true)
 		{
 			this->isAllocated_CPU = false;
-			this->isAllocated_CUDA = false;
+			this->isAllocated_GPU = false;
 			this->isMetalCompatible = false;
 			this->data_cpu = NULL;
-			this->data_cuda = NULL;
 
-			Allocate(dataSize, allocate_CPU, allocate_CUDA, metalCompatible);
+			Allocate(dataSize, allocate_CPU, allocate_GPU, metalCompatible);
 			Clear();
 		}
 
@@ -123,15 +110,14 @@ namespace ORUtils
 		MemoryBlock(size_t dataSize, MemoryDeviceType memoryType)
 		{
 			this->isAllocated_CPU = false;
-			this->isAllocated_CUDA = false;
+			this->isAllocated_GPU = false;
 			this->isMetalCompatible = false;
 			this->data_cpu = NULL;
-			this->data_cuda = NULL;
 
 			switch (memoryType)
 			{
 			case MEMORYDEVICE_CPU: Allocate(dataSize, true, false, true); break;
-			case MEMORYDEVICE_CUDA: Allocate(dataSize, false, true, true); break;
+			case MEMORYDEVICE_GPU: Allocate(dataSize, false, true, true); break;
 			}
 
 			Clear();
@@ -141,33 +127,16 @@ namespace ORUtils
 		void Clear(unsigned char defaultValue = 0)
 		{
 			if (isAllocated_CPU) memset(data_cpu, defaultValue, dataSize * sizeof(T));
-#ifndef COMPILE_WITHOUT_CUDA
-			if (isAllocated_CUDA) ORcudaSafeCall(cudaMemset(data_cuda, defaultValue, dataSize * sizeof(T)));
-#endif
-#ifdef COMPILE_WITH_VULKAN
 			if (data_vulkan) data_vulkan->Fill(defaultValue);
-#endif
 		}
 
 		/** Transfer data from CPU to GPU, if possible. */
 		void UpdateDeviceFromHost() {
-#ifndef COMPILE_WITHOUT_CUDA
-			if (isAllocated_CUDA && isAllocated_CPU)
-				ORcudaSafeCall(cudaMemcpy(data_cuda, data_cpu, dataSize * sizeof(T), cudaMemcpyHostToDevice));
-#endif
-#ifdef COMPILE_WITH_VULKAN
 			if (data_vulkan && isAllocated_CPU) data_vulkan->UpdateDeviceFromHost();
-#endif
 		}
 		/** Transfer data from GPU to CPU, if possible. */
 		void UpdateHostFromDevice() {
-#ifndef COMPILE_WITHOUT_CUDA
-			if (isAllocated_CUDA && isAllocated_CPU)
-				ORcudaSafeCall(cudaMemcpy(data_cpu, data_cuda, dataSize * sizeof(T), cudaMemcpyDeviceToHost));
-#endif
-#ifdef COMPILE_WITH_VULKAN
 			if (data_vulkan && isAllocated_CPU) data_vulkan->UpdateHostFromDevice();
-#endif
 		}
 
 		/** Copy data */
@@ -178,28 +147,15 @@ namespace ORUtils
 			case CPU_TO_CPU:
 				memcpy(this->data_cpu, source->data_cpu, source->dataSize * sizeof(T));
 				break;
-#ifndef COMPILE_WITHOUT_CUDA
-			case CPU_TO_CUDA:
-				ORcudaSafeCall(cudaMemcpyAsync(this->data_cuda, source->data_cpu, source->dataSize * sizeof(T), cudaMemcpyHostToDevice));
-				break;
-			case CUDA_TO_CPU:
-				ORcudaSafeCall(cudaMemcpy(this->data_cpu, source->data_cuda, source->dataSize * sizeof(T), cudaMemcpyDeviceToHost));
-				break;
-			case CUDA_TO_CUDA:
-				ORcudaSafeCall(cudaMemcpyAsync(this->data_cuda, source->data_cuda, source->dataSize * sizeof(T), cudaMemcpyDeviceToDevice));
-				break;
-#endif
-#ifdef COMPILE_WITH_VULKAN
-			case CPU_TO_CUDA:
+			case CPU_TO_GPU:
 				RequireGPU(*this).CopyFromHost(source->data_cpu, source->dataSize * sizeof(T));
 				break;
-			case CUDA_TO_CPU:
+			case GPU_TO_CPU:
 				RequireGPU(*source).CopyToHost(this->data_cpu, source->dataSize * sizeof(T));
 				break;
-			case CUDA_TO_CUDA:
+			case GPU_TO_GPU:
 				RequireGPU(*this).CopyFrom(RequireGPU(*source), source->dataSize * sizeof(T));
 				break;
-#endif
 			default: break;
 			}
 		}
@@ -209,7 +165,7 @@ namespace ORUtils
 		/** Allocate image data of the specified size. If the
 		data has been allocated before, the data is freed.
 		*/
-		void Allocate(size_t dataSize, bool allocate_CPU, bool allocate_CUDA, bool metalCompatible)
+		void Allocate(size_t dataSize, bool allocate_CPU, bool allocate_GPU, bool metalCompatible)
 		{
 			Free();
 
@@ -219,31 +175,19 @@ namespace ORUtils
 			{
 				int allocType = 0;
 
-#ifndef COMPILE_WITHOUT_CUDA
-				if (allocate_CUDA) allocType = 1;
-#endif
 #ifdef COMPILE_WITH_METAL
 				if (metalCompatible) allocType = 2;
 #endif
-#ifdef COMPILE_WITH_VULKAN
-				if (allocate_CUDA) allocType = 3;
-#endif
+				if (allocate_GPU) allocType = 1;
 				switch (allocType)
 				{
 				case 0:
 					data_cpu = new T[dataSize];
 					break;
-				case 3:
-#ifdef COMPILE_WITH_VULKAN
+				case 1:
 					// host memory that the GPU can access
 					data_vulkan.reset(new VulkanBuffer(dataSize * sizeof(T)));
 					data_cpu = static_cast<T*>(data_vulkan->HostData());
-#endif
-					break;
-				case 1:
-#ifndef COMPILE_WITHOUT_CUDA
-					ORcudaSafeCall(cudaMallocHost((void**)&data_cpu, dataSize * sizeof(T)));
-#endif
 					break;
 				case 2:
 #ifdef COMPILE_WITH_METAL
@@ -256,16 +200,10 @@ namespace ORUtils
 				this->isMetalCompatible = metalCompatible;
 			}
 
-			if (allocate_CUDA)
+			if (allocate_GPU)
 			{
-#ifndef COMPILE_WITHOUT_CUDA
-				ORcudaSafeCall(cudaMalloc((void**)&data_cuda, dataSize * sizeof(T)));
-				this->isAllocated_CUDA = allocate_CUDA;
-#endif
-#ifdef COMPILE_WITH_VULKAN
 				if (!data_vulkan) data_vulkan.reset(new VulkanBuffer(dataSize * sizeof(T)));
-				this->isAllocated_CUDA = allocate_CUDA;
-#endif
+				this->isAllocated_GPU = allocate_GPU;
 			}
 		}
 
@@ -275,24 +213,14 @@ namespace ORUtils
 			{
 				int allocType = 0;
 
-#ifndef COMPILE_WITHOUT_CUDA
-				if (isAllocated_CUDA) allocType = 1;
-#endif
 #ifdef COMPILE_WITH_METAL
 				if (isMetalCompatible) allocType = 2;
 #endif
-#ifdef COMPILE_WITH_VULKAN
-				if (isAllocated_CUDA) allocType = 3;	// freed with data_vulkan
-#endif
+				if (isAllocated_GPU) allocType = 1;	// freed with data_vulkan
 				switch (allocType)
 				{
 				case 0:
 					delete[] data_cpu;
-					break;
-				case 1:
-#ifndef COMPILE_WITHOUT_CUDA
-					ORcudaSafeCall(cudaFreeHost(data_cpu));
-#endif
 					break;
 				case 2:
 #ifdef COMPILE_WITH_METAL
@@ -305,19 +233,13 @@ namespace ORUtils
 				isAllocated_CPU = false;
 			}
 
-			if (isAllocated_CUDA)
+			if (isAllocated_GPU)
 			{
-#ifndef COMPILE_WITHOUT_CUDA
-				ORcudaSafeCall(cudaFree(data_cuda));
-#endif
-#ifdef COMPILE_WITH_VULKAN
 				data_vulkan.reset();
-#endif
-				isAllocated_CUDA = false;
+				isAllocated_GPU = false;
 			}
 		}
 
-#ifdef COMPILE_WITH_VULKAN
 	private:
 		static VulkanBuffer& RequireGPU(const MemoryBlock<T>& block)
 		{
@@ -326,7 +248,6 @@ namespace ORUtils
 		}
 
 	public:
-#endif
 		// Suppress the default copy constructor and assignment operator
 		MemoryBlock(const MemoryBlock&);
 		MemoryBlock& operator=(const MemoryBlock&);

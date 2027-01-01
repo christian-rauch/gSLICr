@@ -28,7 +28,7 @@ seg_engine::~seg_engine()
 
 void seg_engine::Upload_Image(UChar4Image* in_img)
 {
-	source_img->SetFrom(in_img, ORUtils::MemoryBlock<Vector4u>::CPU_TO_CUDA);
+	source_img->SetFrom(in_img, ORUtils::MemoryBlock<Vector4u>::CPU_TO_GPU);
 }
 
 void seg_engine::Perform_Segmentation(UChar4Image* in_img)

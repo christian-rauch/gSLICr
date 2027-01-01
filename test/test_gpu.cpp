@@ -1,6 +1,6 @@
 // Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
 
-// segmentation of the test images on the GPU, skipped without a GPU
+// segmentation of the test images on the GPU, skipped without a Vulkan device
 
 #include <algorithm>
 #include <cstdio>
@@ -13,18 +13,6 @@
 #include "cpu_slic.h"
 #include "test_utils.h"
 
-static bool gpu_available()
-{
-#ifdef COMPILE_WITH_VULKAN
-	return ORUtils::VulkanDeviceAvailable();
-#else
-	int no_devices = 0;
-	const bool available = cudaGetDeviceCount(&no_devices) == cudaSuccess && no_devices > 0;
-	cudaGetLastError();
-	return available;
-#endif
-}
-
 using namespace gslicr_test;
 
 // the GPU sums up floats in a different order and may use different
@@ -36,7 +24,7 @@ class GPUSegmentation : public ::testing::TestWithParam<segmentation_param>
 protected:
 	void SetUp() override
 	{
-		if (!gpu_available()) GTEST_SKIP() << "no GPU available";
+		if (!ORUtils::VulkanDeviceAvailable()) GTEST_SKIP() << "no GPU available";
 
 		const std::string image_path = test_images().at(std::get<0>(GetParam())).path;
 		image = cv::imread(image_path, cv::IMREAD_COLOR);
@@ -52,9 +40,6 @@ protected:
 	cv::Mat segment()
 	{
 		engine->Process_Frame(in_img.get());
-#ifndef COMPILE_WITH_VULKAN
-		EXPECT_EQ(cudaGetLastError(), cudaSuccess);
-#endif
 		const gSLICr::IntImage* mask = engine->Get_Seg_Res();
 		return labels_to_mat(mask->GetData(MEMORYDEVICE_CPU), mask->noDims.x, mask->noDims.y);
 	}
@@ -68,7 +53,7 @@ protected:
 
 TEST(GPUMemory, Transfer)
 {
-	if (!gpu_available()) GTEST_SKIP() << "no GPU available";
+	if (!ORUtils::VulkanDeviceAvailable()) GTEST_SKIP() << "no GPU available";
 	typedef ORUtils::MemoryBlock<int> Block;
 
 	Block host(5, true, false), a(5, true, true), b(5, true, true), device(5, false, true);
@@ -78,15 +63,17 @@ TEST(GPUMemory, Transfer)
 	for (int i = 0; i < 5; i++) { h[i] = i + 1; pa[i] = 10 * i; pb[i] = -1; }
 
 	// the host copy of the destination is not changed by a transfer to the GPU
-	a.SetFrom(&host, Block::CPU_TO_CUDA);
+	a.SetFrom(&host, Block::CPU_TO_GPU);
 	for (int i = 0; i < 5; i++) EXPECT_EQ(pa[i], 10 * i);
 
-	device.SetFrom(&a, Block::CUDA_TO_CUDA);
-	b.SetFrom(&device, Block::CUDA_TO_CPU);
+	device.SetFrom(&a, Block::GPU_TO_GPU);
+	b.SetFrom(&device, Block::GPU_TO_CPU);
 	for (int i = 0; i < 5; i++) EXPECT_EQ(pb[i], i + 1);
 
 	a.UpdateHostFromDevice();
 	for (int i = 0; i < 5; i++) EXPECT_EQ(pa[i], i + 1);
+
+	EXPECT_THROW(a.GetData(MEMORYDEVICE_GPU), std::runtime_error);
 
 	a.Clear(1);
 	pa[0] = 0;
