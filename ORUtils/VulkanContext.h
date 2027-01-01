@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include <vulkan/vulkan.h>
 
@@ -65,6 +66,7 @@ namespace ORUtils
 		VkPhysicalDeviceLimits limits = {};
 		VkPhysicalDeviceMemoryProperties memory_properties = {};
 		std::mutex queue_mutex;
+		std::vector<VkFence> fences;	// unused, creating a fence takes longer than a submission
 	};
 
 	struct VulkanBuffer::Impl

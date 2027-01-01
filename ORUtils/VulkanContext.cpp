@@ -191,6 +191,8 @@ void VulkanContext::Init()
 
 void VulkanContext::Destroy()
 {
+	for (VkFence fence : fences) vkDestroyFence(device, fence, nullptr);
+	fences.clear();
 	if (device != VK_NULL_HANDLE) vkDestroyDevice(device, nullptr);
 	if (instance != VK_NULL_HANDLE) vkDestroyInstance(instance, nullptr);
 	device = VK_NULL_HANDLE;
@@ -231,10 +233,21 @@ VkCommandBuffer VulkanContext::AllocateCommandBuffer(VkCommandPool pool) const
 
 void VulkanContext::SubmitAndWait(VkCommandBuffer commands)
 {
-	VkFenceCreateInfo fence_info = {};
-	fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
 	VkFence fence = VK_NULL_HANDLE;
-	VulkanCheck(vkCreateFence(device, &fence_info, nullptr, &fence), "vkCreateFence");
+	{
+		std::lock_guard<std::mutex> lock(queue_mutex);
+		if (!fences.empty())
+		{
+			fence = fences.back();
+			fences.pop_back();
+		}
+	}
+	if (fence == VK_NULL_HANDLE)
+	{
+		VkFenceCreateInfo fence_info = {};
+		fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+		VulkanCheck(vkCreateFence(device, &fence_info, nullptr, &fence), "vkCreateFence");
+	}
 
 	VkSubmitInfo submit = {};
 	submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -254,7 +267,12 @@ void VulkanContext::SubmitAndWait(VkCommandBuffer commands)
 			std::this_thread::yield();
 		if (result == VK_NOT_READY) result = vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
 	}
-	vkDestroyFence(device, fence, nullptr);
+	if (result == VK_SUCCESS && vkResetFences(device, 1, &fence) == VK_SUCCESS)
+	{
+		std::lock_guard<std::mutex> lock(queue_mutex);
+		fences.push_back(fence);
+	}
+	else vkDestroyFence(device, fence, nullptr);
 	VulkanCheck(result, "command submission");
 }
 
