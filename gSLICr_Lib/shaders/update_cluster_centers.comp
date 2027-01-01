@@ -1,0 +1,59 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
+
+#include "common.glsl"
+#include "pixels.glsl"
+#include "clusters.glsl"
+
+// mean color and position of the pixels of every superpixel
+
+layout(std430, binding = 1) writeonly buffer SpixelList { spixel_info spixel_list[]; };
+
+void main()
+{
+	const ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(pos, map_size))) return;
+
+	const int spixel_idx = pos.y * map_size.x + pos.x;
+	const int sums = spixel_idx * NO_SUMS;
+	const int no_pixels = int(cluster_sums[sums + SUM_COUNT]);
+
+	vec2 center = vec2(0.0f);
+	vec3 color = vec3(0.0f);
+
+	if (no_pixels != 0)
+	{
+		const float n = float(no_pixels);
+		const ivec2 origin = window_origin(pos);
+
+		for (int i = 0; i < 2; i++)
+		{
+			precise float sum = float(cluster_sums[sums + SUM_POS + i]) + float(cluster_sums[sums + SUM_POS_HIGH + i]) * 65536.0f + float(origin[i]) * n;
+			center[i] = div_exact(sum, n);
+		}
+
+		vec3 color_sum;
+		for (int i = 0; i < 3; i++)
+		{
+			const uint low = cluster_sums[sums + SUM_COLOR + i];
+			if (color_space == CIELAB)
+			{
+				precise float sum = float(int(cluster_sums[sums + SUM_COLOR_HIGH + i]) - lab_offset * no_pixels) + float(low) / lab_scale;
+				color_sum[i] = sum;
+			}
+			else color_sum[i] = float(low);
+		}
+		color_sum = convert_rgb(color_sum);
+		color = vec3(div_exact(color_sum.x, n), div_exact(color_sum.y, n), div_exact(color_sum.z, n));
+	}
+
+	// the id does not change
+	spixel_list[spixel_idx].center = to_array(center);
+	spixel_list[spixel_idx].color_info = to_array(vec4(color, 0.0f));
+	spixel_list[spixel_idx].no_pixels = no_pixels;
+
+	// for the next iteration
+	for (int i = 0; i < NO_SUMS; i++) cluster_sums[sums + i] = 0;
+}

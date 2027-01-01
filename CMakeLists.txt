@@ -46,16 +46,15 @@ file(MAKE_DIRECTORY ${SPIRV_DIR})
 foreach(SHADER
     cvt_img_space
     init_cluster_centers
-    find_center_association
-    update_cluster_center
-    finalize_reduction_result
+    assign_pixels
+    update_cluster_centers
     enforce_connectivity
     draw_segmentation_result)
   add_custom_command(
     OUTPUT ${SPIRV_DIR}/${SHADER}.comp.inc
     COMMAND ${GLSLC_EXECUTABLE} --target-env=vulkan1.1 -O -Werror -mfmt=num
             -o ${SPIRV_DIR}/${SHADER}.comp.inc ${SHADER_DIR}/${SHADER}.comp
-    DEPENDS ${SHADER_DIR}/${SHADER}.comp ${SHADER_DIR}/common.glsl
+    DEPENDS ${SHADER_DIR}/${SHADER}.comp ${SHADER_DIR}/common.glsl ${SHADER_DIR}/pixels.glsl ${SHADER_DIR}/clusters.glsl
     COMMENT "Compiling shader ${SHADER}.comp"
     VERBATIM
   )

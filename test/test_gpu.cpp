@@ -22,6 +22,14 @@ static const double max_mismatch_ratio = 0.03;
 class GPUSegmentation : public ::testing::TestWithParam<segmentation_param>
 {
 protected:
+	// creating the Vulkan device takes long, it is kept as long as there is a buffer
+	static void SetUpTestSuite()
+	{
+		if (ORUtils::VulkanDeviceAvailable()) keep_device.reset(new ORUtils::MemoryBlock<int>(1, MEMORYDEVICE_GPU));
+	}
+
+	static void TearDownTestSuite() { keep_device.reset(); }
+
 	void SetUp() override
 	{
 		if (!ORUtils::VulkanDeviceAvailable()) GTEST_SKIP() << "no GPU available";
@@ -44,12 +52,16 @@ protected:
 		return labels_to_mat(mask->GetData(MEMORYDEVICE_CPU), mask->noDims.x, mask->noDims.y);
 	}
 
+	static std::unique_ptr<ORUtils::MemoryBlock<int>> keep_device;
+
 	cv::Mat image;
 	std::vector<gSLICr::Vector4u> pixels;
 	named_settings config;
 	std::unique_ptr<gSLICr::engines::core_engine> engine;
 	std::unique_ptr<gSLICr::UChar4Image> in_img;
 };
+
+std::unique_ptr<ORUtils::MemoryBlock<int>> GPUSegmentation::keep_device;
 
 TEST(GPUMemory, Transfer)
 {
@@ -100,6 +112,55 @@ TEST_P(GPUSegmentation, RepeatedFrames)
 	engine->Process_Frame(const_cast<gSLICr::UChar4Image*>(&black));
 	engine->Process_Frame(const_cast<gSLICr::UChar4Image*>(&black));
 	EXPECT_EQ(count_mismatches(segment(), expected), 0);
+}
+
+TEST_P(GPUSegmentation, InputOnGPU)
+{
+	const cv::Mat expected = segment();
+	std::unique_ptr<gSLICr::UChar4Image> gpu_img(new gSLICr::UChar4Image(config.settings.img_size, false, true));
+	gpu_img->SetFrom(in_img.get(), ORUtils::MemoryBlock<gSLICr::Vector4u>::CPU_TO_GPU);
+	in_img = std::move(gpu_img);
+	EXPECT_EQ(count_mismatches(segment(), expected), 0);
+}
+
+// sizes below and above the block size, which change the number of superpixels per block
+TEST_P(GPUSegmentation, SuperpixelSizes)
+{
+	// a section is sufficient and much faster on the CPU
+	image = image(cv::Rect(100, 100, 203, 157)).clone();
+	pixels = to_uchar4(image);
+	config.settings.img_size = gSLICr::Vector2i(image.cols, image.rows);
+	in_img.reset(new gSLICr::UChar4Image(config.settings.img_size, true, true));
+	std::copy(pixels.begin(), pixels.end(), in_img->GetData(MEMORYDEVICE_CPU));
+
+	for (int spixel_size : { 1, 3, 8, 15, 17, 60, 150 })
+	{
+		config.settings.seg_method = gSLICr::GIVEN_SIZE;
+		config.settings.spixel_size = spixel_size;
+		config.settings.no_iters = spixel_size == 8 ? 0 : 2;
+		engine.reset(new gSLICr::engines::core_engine(config.settings));
+
+		cpu_slic cpu(config.settings);
+		cpu.perform_segmentation(pixels.data());
+		const int mismatches = count_mismatches(segment(), labels_to_mat(cpu.idx_img.data(), image.cols, image.rows));
+		std::cout << param_name(GetParam()) << ", size " << spixel_size << ": " << mismatches << " pixels differ" << std::endl;
+		EXPECT_LE(mismatches, max_mismatch_ratio * image.total()) << "superpixel size " << spixel_size;
+	}
+}
+
+// The closest superpixel only depends on the color. Many superpixels have almost the
+// same color, so this is only comparable for RGB, which is summed up without rounding.
+TEST_P(GPUSegmentation, NoCoherenceWeight)
+{
+	config.settings.coh_weight = 0.0f;
+	config.settings.color_space = gSLICr::RGB;
+	engine.reset(new gSLICr::engines::core_engine(config.settings));
+
+	cpu_slic cpu(config.settings);
+	cpu.perform_segmentation(pixels.data());
+	const int mismatches = count_mismatches(segment(), labels_to_mat(cpu.idx_img.data(), image.cols, image.rows));
+	std::cout << param_name(GetParam()) << ", no weight: " << mismatches << " pixels differ" << std::endl;
+	EXPECT_EQ(mismatches, 0);
 }
 
 TEST_P(GPUSegmentation, MatchesCPU)

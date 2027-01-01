@@ -4,8 +4,8 @@
 // Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
 
 #include "common.glsl"
+#include "pixels.glsl"
 
-layout(std430, binding = 0) readonly buffer InImg { vec4 inimg[]; };
 layout(std430, binding = 1) writeonly buffer OutSpixel { spixel_info out_spixel[]; };
 
 void main()
@@ -21,8 +21,11 @@ void main()
 
 	// TODO: go one step towards gradients direction
 
+	const int img_idx = img_pos.y * img_size.x + img_pos.x;
+	const vec3 color = color_space == CIELAB ? cvt_img[img_idx].xyz : convert_rgb(unpack_rgb(source_img[img_idx]));
+
 	out_spixel[cluster_idx].id = cluster_idx;
 	out_spixel[cluster_idx].center = to_array(vec2(img_pos));
-	out_spixel[cluster_idx].color_info = to_array(inimg[img_pos.y * img_size.x + img_pos.x]);
+	out_spixel[cluster_idx].color_info = to_array(vec4(color, 0.0f));
 	out_spixel[cluster_idx].no_pixels = 0;
 }

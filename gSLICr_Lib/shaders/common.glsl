@@ -17,19 +17,20 @@ layout(local_size_x = BLOCK_DIM, local_size_y = BLOCK_DIM, local_size_z = 1) in;
 #define XYZ 1
 #define RGB 2
 
-// 'shader_params' in engines/gSLICr_seg_engine_Vulkan.cpp
-layout(push_constant) uniform Params
-{
-	ivec2 img_size;
-	ivec2 map_size;
-	int spixel_size;
-	int no_blocks_per_line;
-	int no_blocks_per_spixel;
-	int color_space;
-	float weight;
-	float max_xy_dist;
-	float max_color_dist;
-};
+// 'shader_constants' in engines/gSLICr_seg_engine_Vulkan.cpp. They are known when
+// the pipelines are created, so that the driver can optimise the shaders for them.
+layout(constant_id = 0) const int img_width = 1;
+layout(constant_id = 1) const int img_height = 1;
+layout(constant_id = 2) const int map_width = 1;
+layout(constant_id = 3) const int map_height = 1;
+layout(constant_id = 4) const int spixel_size = 1;
+layout(constant_id = 5) const int color_space = RGB;
+layout(constant_id = 6) const float weight = 1.0f;
+layout(constant_id = 7) const float max_xy_dist = 1.0f;
+layout(constant_id = 8) const float max_color_dist = 1.0f;
+
+const ivec2 img_size = ivec2(img_width, img_height);
+const ivec2 map_size = ivec2(map_width, map_height);
 
 // 'spixel_info' in objects/gSLICr_spixel_info.h. The vectors are stored as
 // scalar arrays because std430 would align a vec4 to 16 bytes.
@@ -76,6 +77,19 @@ float sqrt_exact(float x)
 	const float s = sqrt(x);
 	precise float result = s + product_remainder(x, s, s) / (2.0f * s);
 	return result;
+}
+
+vec3 unpack_rgb(uint rgba) { return vec3(rgba & 0xFFu, (rgba >> 8) & 0xFFu, (rgba >> 16) & 0xFFu); }
+
+// also converts the sum of several pixels, because the conversion is linear
+vec3 rgb2xyz(vec3 pix)
+{
+	precise vec3 rgb = pix * 0.0039216f;
+	precise vec3 xyz;
+	xyz.x = rgb.r*0.412453f + rgb.g*0.357580f + rgb.b*0.180423f;
+	xyz.y = rgb.r*0.212671f + rgb.g*0.715160f + rgb.b*0.072169f;
+	xyz.z = rgb.r*0.019334f + rgb.g*0.119193f + rgb.b*0.950227f;
+	return xyz;
 }
 
 float[2] to_array(vec2 v) { return float[2](v.x, v.y); }

@@ -1,0 +1,163 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Copyright 2014-2015 Isis Innovation Limited and the authors of gSLICr
+
+#include "common.glsl"
+#include "pixels.glsl"
+#include "clusters.glsl"
+
+// Finds the closest superpixel of every pixel. Depending on write_labels, the shader
+// either writes the labels or sums up the pixels of every superpixel. Every work group
+// processes one block of the image and only few superpixels are close to it, so the
+// pixels are summed up in shared memory first.
+
+layout(constant_id = 9) const bool write_labels = false;
+
+// superpixels per line that are close to a block, including the 3x3 neighborhood
+layout(constant_id = 10) const int no_candidates_per_line = 1;
+const int no_candidates = no_candidates_per_line * no_candidates_per_line;
+
+layout(std430, binding = 1) readonly buffer InSpixelMap { spixel_info in_spixel_map[]; };
+layout(std430, binding = 3) writeonly buffer OutIdxImg { int out_idx_img[]; };
+
+const int no_invocations = BLOCK_DIM * BLOCK_DIM;
+
+// Two sums of 16 bit share a word, 256 pixels can not exceed them:
+// red and green, blue and count, x and y within the block.
+// CIELAB needs a word for each color and uses only the count of the second one.
+const int words_per_candidate = color_space == CIELAB ? 5 : 3;
+const int no_words = write_labels ? 1 : no_candidates * words_per_candidate;
+shared uint block_sums[no_words];
+
+float slic_distance_squared(vec3 pix, vec2 pos, spixel_info center_info)
+{
+	const vec3 dc = pix - get_color(center_info).xyz;
+	const vec2 dp = pos - get_center(center_info);
+	// dot() may be fused regardless of 'precise'
+	precise float dcolor = dc.x*dc.x + dc.y*dc.y + dc.z*dc.z;
+	precise float dxy = dp.x*dp.x + dp.y*dp.y;
+	precise float retval = dcolor * max_color_dist + weight * dxy * max_xy_dist;
+	return retval;
+}
+
+// sqrt(a) < sqrt(b) for the rounded square roots, which are only needed for close values
+bool is_closer(float a, float b)
+{
+	if (a >= b) return false;
+	return a < b * 0.999999f || sqrt_exact(a) < sqrt_exact(b);
+}
+
+// 64 bit sum, the upper part is rarely needed
+void add_wide(int low, int high, uint value)
+{
+	atomicAdd(cluster_sums[low], value & 0xFFFFu);
+	if (value > 0xFFFFu) atomicAdd(cluster_sums[high], value >> 16);
+}
+
+void main()
+{
+	const uint local_id = gl_LocalInvocationIndex;
+	const ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+	const ivec2 block_origin = ivec2(gl_WorkGroupID.xy) * BLOCK_DIM;
+	const ivec2 first_candidate = block_origin / spixel_size - 1;
+
+	if (!write_labels)
+	{
+		for (uint i = local_id; i < no_words; i += no_invocations) block_sums[i] = 0;
+		barrier();
+	}
+
+	if (all(lessThan(pos, img_size)))
+	{
+		const int img_idx = pos.y * img_size.x + pos.x;
+		uint rgba = 0;
+		vec3 pix;
+		if (color_space == CIELAB) pix = cvt_img[img_idx].xyz;
+		else
+		{
+			rgba = source_img[img_idx];
+			pix = convert_rgb(unpack_rgb(rgba));
+		}
+		const ivec2 ctr = pos / spixel_size;
+
+		ivec2 closest = ivec2(-1);
+		float dist = 1e12f;
+
+		// search 3x3 neighborhood
+		for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++)
+		{
+			const ivec2 check = ctr + ivec2(j, i);
+			if (all(greaterThanEqual(check, ivec2(0))) && all(lessThan(check, map_size)))
+			{
+				const float cdist = slic_distance_squared(pix, vec2(pos), in_spixel_map[check.y * map_size.x + check.x]);
+				if (is_closer(cdist, dist))
+				{
+					dist = cdist;
+					closest = check;
+				}
+			}
+		}
+
+		if (closest.x >= 0)
+		{
+			if (write_labels) out_idx_img[img_idx] = closest.y * map_size.x + closest.x;
+			else
+			{
+				const ivec2 candidate = closest - first_candidate;
+				const int word = (candidate.y * no_candidates_per_line + candidate.x) * words_per_candidate;
+				const uint pos_sum = gl_LocalInvocationID.x | gl_LocalInvocationID.y << 16;
+				if (color_space == CIELAB)
+				{
+					const uvec3 lab = uvec3((pix + float(lab_offset)) * lab_scale + 0.5f);
+					atomicAdd(block_sums[word], lab.x);
+					atomicAdd(block_sums[word + 1], 1u << 16);
+					atomicAdd(block_sums[word + 2], pos_sum);
+					atomicAdd(block_sums[word + 3], lab.y);
+					atomicAdd(block_sums[word + 4], lab.z);
+				}
+				else
+				{
+					atomicAdd(block_sums[word], (rgba & 0xFFu) | (rgba & 0xFF00u) << 8);
+					atomicAdd(block_sums[word + 1], ((rgba >> 16) & 0xFFu) | 1u << 16);
+					atomicAdd(block_sums[word + 2], pos_sum);
+				}
+			}
+		}
+	}
+
+	if (!write_labels)
+	{
+		barrier();
+		for (uint i = local_id; i < no_candidates; i += no_invocations)
+		{
+			const int word = int(i) * words_per_candidate;
+			const uint blue_count = block_sums[word + 1];
+			const uint count = blue_count >> 16;
+			if (count == 0) continue;
+
+			const ivec2 spixel = first_candidate + ivec2(int(i) % no_candidates_per_line, int(i) / no_candidates_per_line);
+			const int sums = (spixel.y * map_size.x + spixel.x) * NO_SUMS;
+
+			atomicAdd(cluster_sums[sums + SUM_COUNT], count);
+			const uint pos_sum = block_sums[word + 2];
+			// positions are not negative, because only pixels in the window are assigned
+			const ivec2 offset = (block_origin - window_origin(spixel)) * int(count);
+			add_wide(sums + SUM_POS, sums + SUM_POS_HIGH, uint(offset.x + int(pos_sum & 0xFFFFu)));
+			add_wide(sums + SUM_POS + 1, sums + SUM_POS_HIGH + 1, uint(offset.y + int(pos_sum >> 16)));
+
+			if (color_space == CIELAB)
+			{
+				add_wide(sums + SUM_COLOR, sums + SUM_COLOR_HIGH, block_sums[word]);
+				add_wide(sums + SUM_COLOR + 1, sums + SUM_COLOR_HIGH + 1, block_sums[word + 3]);
+				add_wide(sums + SUM_COLOR + 2, sums + SUM_COLOR_HIGH + 2, block_sums[word + 4]);
+			}
+			else
+			{
+				atomicAdd(cluster_sums[sums + SUM_COLOR], block_sums[word] & 0xFFFFu);
+				atomicAdd(cluster_sums[sums + SUM_COLOR + 1], block_sums[word] >> 16);
+				atomicAdd(cluster_sums[sums + SUM_COLOR + 2], blue_count & 0xFFFFu);
+			}
+		}
+	}
+}

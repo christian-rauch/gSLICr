@@ -28,19 +28,6 @@ namespace gSLICr
 
 			objects::settings gSLICr_settings;
 
-			virtual void Upload_Image(UChar4Image* in_img);
-			virtual void Cvt_Img_Space(UChar4Image* inimg, Float4Image* outimg, COLOR_SPACE color_space) = 0;
-			virtual void Init_Cluster_Centers() = 0;
-			virtual void Find_Center_Association() = 0;
-			virtual void Update_Cluster_Center() = 0;
-			virtual void Enforce_Connectivity() = 0;
-
-			// called after the last step to make the labels available on the host
-			virtual void Download_Labels() {}
-
-			// wait until all previous steps are finished
-			virtual void Synchronize() = 0;
-
 		public:
 
 			seg_engine(const objects::settings& in_settings );
@@ -49,8 +36,8 @@ namespace gSLICr
 			/** Labels of the last segmentation, valid until the next one. */
 			virtual const IntImage* Get_Seg_Mask() = 0;
 
-			void Perform_Segmentation(UChar4Image* in_img);
-			virtual void Draw_Segmentation_Result(UChar4Image* out_img){};
+			virtual void Perform_Segmentation(UChar4Image* in_img) = 0;
+			virtual void Draw_Segmentation_Result(UChar4Image* out_img) = 0;
 		};
 	}
 }

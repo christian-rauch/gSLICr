@@ -4,7 +4,8 @@
 
 // CPU implementation of the GPU segmentation pipeline in gSLICr_Lib/shaders.
 // It uses the functions in gSLICr_seg_engine_shared.h and replicates the
-// block structure and the reduction order of 'update_cluster_center.comp'.
+// block structure of the original GPU implementation. The shaders add the pixels
+// in a different order, which changes the rounding of the cluster centers.
 
 #include <cmath>
 #include <vector>

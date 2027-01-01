@@ -3,6 +3,8 @@
 #include "gSLICr_seg_engine_Vulkan.h"
 
 #include <cmath>
+#include <cstddef>
+#include <cstring>
 #include <initializer_list>
 #include <stdexcept>
 
@@ -23,14 +25,11 @@ static const uint32_t cvt_img_space_spv[] = {
 static const uint32_t init_cluster_centers_spv[] = {
 #include "init_cluster_centers.comp.inc"
 };
-static const uint32_t find_center_association_spv[] = {
-#include "find_center_association.comp.inc"
+static const uint32_t assign_pixels_spv[] = {
+#include "assign_pixels.comp.inc"
 };
-static const uint32_t update_cluster_center_spv[] = {
-#include "update_cluster_center.comp.inc"
-};
-static const uint32_t finalize_reduction_result_spv[] = {
-#include "finalize_reduction_result.comp.inc"
+static const uint32_t update_cluster_centers_spv[] = {
+#include "update_cluster_centers.comp.inc"
 };
 static const uint32_t enforce_connectivity_spv[] = {
 #include "enforce_connectivity.comp.inc"
@@ -39,27 +38,31 @@ static const uint32_t draw_segmentation_result_spv[] = {
 #include "draw_segmentation_result.comp.inc"
 };
 
-// the shaders in gSLICr_Lib/shaders/common.glsl rely on these values
+// the shaders in gSLICr_Lib/shaders rely on these values
 static_assert(BLOCK_DIM == 16, "BLOCK_DIM differs from the shaders");
 static_assert(CIELAB == 0 && XYZ == 1 && RGB == 2, "COLOR_SPACE differs from the shaders");
 static_assert(sizeof(spixel_info) == 32, "spixel_info differs from the shaders");
 
-// push constants, 'Params' in gSLICr_Lib/shaders/common.glsl
-struct shader_params
+// specialization constants in the order of their ids in gSLICr_Lib/shaders
+struct shader_constants
 {
 	int32_t img_size[2];
 	int32_t map_size[2];
 	int32_t spixel_size;
-	int32_t no_blocks_per_line;
-	int32_t no_blocks_per_spixel;
 	int32_t color_space;
 	float weight;
 	float max_xy_dist;
 	float max_color_dist;
+	VkBool32 write_labels;
+	int32_t no_candidates_per_line;
 };
+static const uint32_t no_constants = sizeof(shader_constants) / 4;
 
-// every shader uses the first bindings of this layout
-static const uint32_t max_bindings = 3;
+// 'NO_SUMS' in gSLICr_Lib/shaders/clusters.glsl
+static const size_t no_sums = 11;
+
+// every shader uses some of the bindings of this layout
+static const uint32_t max_bindings = 4;
 
 // ----------------------------------------------------
 //
@@ -84,11 +87,13 @@ struct seg_engine_Vulkan::pipelines
 	VkCommandBuffer commands = VK_NULL_HANDLE;
 	bool recording = false;
 
-	pass cvt_img_space, init_cluster_centers, find_center_association, update_cluster_center, finalize_reduction_result, draw_segmentation_result;
+	pass cvt_img_space, init_cluster_centers, draw_segmentation_result;
+	pass sum_up_pixels, write_labels;	// variants of the same shader
+	pass update_cluster_centers;
 	pass enforce_connectivity[2];	// forth and back
-	shader_params params = {};
+	shader_constants constants;
 
-	pipelines()
+	explicit pipelines(const shader_constants& in_constants) : constants(in_constants)
 	{
 		try { init(); }
 		catch (...) { destroy(); throw; }
@@ -114,15 +119,10 @@ struct seg_engine_Vulkan::pipelines
 		set_layout_info.pBindings = bindings;
 		VulkanCheck(vkCreateDescriptorSetLayout(device, &set_layout_info, nullptr, &set_layout), "vkCreateDescriptorSetLayout");
 
-		VkPushConstantRange range = {};
-		range.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-		range.size = sizeof(shader_params);
 		VkPipelineLayoutCreateInfo layout_info = {};
 		layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 		layout_info.setLayoutCount = 1;
 		layout_info.pSetLayouts = &set_layout;
-		layout_info.pushConstantRangeCount = 1;
-		layout_info.pPushConstantRanges = &range;
 		VulkanCheck(vkCreatePipelineLayout(device, &layout_info, nullptr, &pipeline_layout), "vkCreatePipelineLayout");
 
 		const uint32_t no_passes = 8;
@@ -138,9 +138,9 @@ struct seg_engine_Vulkan::pipelines
 
 		create_pass(cvt_img_space, cvt_img_space_spv, sizeof(cvt_img_space_spv));
 		create_pass(init_cluster_centers, init_cluster_centers_spv, sizeof(init_cluster_centers_spv));
-		create_pass(find_center_association, find_center_association_spv, sizeof(find_center_association_spv));
-		create_pass(update_cluster_center, update_cluster_center_spv, sizeof(update_cluster_center_spv));
-		create_pass(finalize_reduction_result, finalize_reduction_result_spv, sizeof(finalize_reduction_result_spv));
+		create_pass(write_labels, assign_pixels_spv, sizeof(assign_pixels_spv), true);
+		create_pass(sum_up_pixels, assign_pixels_spv, sizeof(assign_pixels_spv));
+		create_pass(update_cluster_centers, update_cluster_centers_spv, sizeof(update_cluster_centers_spv));
 		create_pass(draw_segmentation_result, draw_segmentation_result_spv, sizeof(draw_segmentation_result_spv));
 		for (pass& p : enforce_connectivity)
 			create_pass(p, enforce_connectivity_spv, sizeof(enforce_connectivity_spv));
@@ -153,15 +153,15 @@ struct seg_engine_Vulkan::pipelines
 	{
 		const VkDevice device = context->Device();
 		if (command_pool != VK_NULL_HANDLE) vkDestroyCommandPool(device, command_pool, nullptr);
-		for (const pass* p : { &cvt_img_space, &init_cluster_centers, &find_center_association, &update_cluster_center,
-			&finalize_reduction_result, &draw_segmentation_result, &enforce_connectivity[0], &enforce_connectivity[1] })
+		for (const pass* p : { &cvt_img_space, &init_cluster_centers, &sum_up_pixels, &write_labels, &update_cluster_centers,
+			&draw_segmentation_result, &enforce_connectivity[0], &enforce_connectivity[1] })
 			if (p->pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, p->pipeline, nullptr);
 		if (descriptor_pool != VK_NULL_HANDLE) vkDestroyDescriptorPool(device, descriptor_pool, nullptr);
 		if (pipeline_layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, pipeline_layout, nullptr);
 		if (set_layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device, set_layout, nullptr);
 	}
 
-	void create_pass(pass& p, const uint32_t* code, size_t code_size)
+	void create_pass(pass& p, const uint32_t* code, size_t code_size, bool write_labels = false)
 	{
 		const VkDevice device = context->Device();
 
@@ -172,12 +172,22 @@ struct seg_engine_Vulkan::pipelines
 		VkShaderModule module = VK_NULL_HANDLE;
 		VulkanCheck(vkCreateShaderModule(device, &module_info, nullptr, &module), "vkCreateShaderModule");
 
+		constants.write_labels = write_labels;
+		VkSpecializationMapEntry entries[no_constants] = {};
+		for (uint32_t i = 0; i < no_constants; i++) entries[i] = { i, i * 4, 4 };
+		VkSpecializationInfo specialization = {};
+		specialization.mapEntryCount = no_constants;
+		specialization.pMapEntries = entries;
+		specialization.dataSize = sizeof(constants);
+		specialization.pData = &constants;
+
 		VkComputePipelineCreateInfo pipeline_info = {};
 		pipeline_info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
 		pipeline_info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
 		pipeline_info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
 		pipeline_info.stage.module = module;
 		pipeline_info.stage.pName = "main";
+		pipeline_info.stage.pSpecializationInfo = &specialization;
 		pipeline_info.layout = pipeline_layout;
 		const VkResult result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipeline_info, nullptr, &p.pipeline);
 		vkDestroyShaderModule(device, module, nullptr);
@@ -191,24 +201,29 @@ struct seg_engine_Vulkan::pipelines
 		VulkanCheck(vkAllocateDescriptorSets(device, &set_info, &p.descriptors), "vkAllocateDescriptorSets");
 	}
 
-	// must not be called for a pass that is already recorded
+	// Binds the buffers in the order of the bindings, null pointers are skipped.
+	// Must not be called for a pass that is already recorded.
 	void bind(const pass& p, std::initializer_list<const VulkanBuffer*> buffers)
 	{
 		VkDescriptorBufferInfo infos[max_bindings] = {};
 		VkWriteDescriptorSet writes[max_bindings] = {};
 		uint32_t count = 0;
+		uint32_t binding = 0;
 		for (const VulkanBuffer* buffer : buffers)
 		{
-			if (buffer == nullptr) throw std::runtime_error("gSLICr: image is not allocated on the GPU");
-			infos[count].buffer = buffer->GetImpl().storage.buffer;
-			infos[count].range = VK_WHOLE_SIZE;
-			writes[count].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			writes[count].dstSet = p.descriptors;
-			writes[count].dstBinding = count;
-			writes[count].descriptorCount = 1;
-			writes[count].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-			writes[count].pBufferInfo = &infos[count];
-			count++;
+			if (buffer != nullptr)
+			{
+				infos[count].buffer = buffer->GetImpl().storage.buffer;
+				infos[count].range = VK_WHOLE_SIZE;
+				writes[count].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+				writes[count].dstSet = p.descriptors;
+				writes[count].dstBinding = binding;
+				writes[count].descriptorCount = 1;
+				writes[count].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+				writes[count].pBufferInfo = &infos[count];
+				count++;
+			}
+			binding++;
 		}
 		vkUpdateDescriptorSets(context->Device(), count, writes, 0, nullptr);
 	}
@@ -220,7 +235,6 @@ struct seg_engine_Vulkan::pipelines
 		info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 		info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 		VulkanCheck(vkBeginCommandBuffer(commands, &info), "vkBeginCommandBuffer");
-		vkCmdPushConstants(commands, pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
 		recording = true;
 	}
 
@@ -292,9 +306,6 @@ seg_engine_Vulkan::seg_engine_Vulkan(const settings& in_settings) : seg_engine(i
 		throw std::runtime_error("gSLICr: invalid image or superpixel size");
 
 	const Vector2i map_size(img_size.x / spixel_size, img_size.y / spixel_size);
-	no_blocks_per_line = search_window_blocks_per_line(spixel_size);
-	no_blocks_per_spixel = no_blocks_per_line * no_blocks_per_line;
-
 	// normalizing factors
 	max_xy_dist = 1.0f / (1.4242f * spixel_size); // sqrt(2) * spixel_size
 	switch (in_settings.color_space)
@@ -316,38 +327,39 @@ seg_engine_Vulkan::seg_engine_Vulkan(const settings& in_settings) : seg_engine(i
 	max_xy_dist *= max_xy_dist;
 
 	source_img = new UChar4Image(img_size, true, true);
-	cvt_img = new Float4Image(img_size, true, true);
 	idx_img = new IntImage(img_size, true, true);
-	tmp_idx_img.reset(new IntImage(img_size, true, true));
 	spixel_map = new SpixelMap(map_size, true, true);
-	accum_map.reset(new ORUtils::Image<spixel_info>(Vector2i(map_size.x * no_blocks_per_spixel, map_size.y), true, true));
+	cluster_sums.reset(new ORUtils::MemoryBlock<unsigned int>(spixel_map->dataSize * no_sums, MEMORYDEVICE_GPU));
+	if (in_settings.color_space == CIELAB) cvt_img = new Float4Image(img_size, false, true);
+	if (in_settings.do_enforce_connectivity) tmp_idx_img.reset(new IntImage(img_size, false, true));
 
-	shaders.reset(new pipelines());
+	shader_constants constants = {};
+	constants.img_size[0] = img_size.x;
+	constants.img_size[1] = img_size.y;
+	constants.map_size[0] = map_size.x;
+	constants.map_size[1] = map_size.y;
+	constants.spixel_size = spixel_size;
+	constants.color_space = in_settings.color_space;
+	constants.weight = in_settings.coh_weight;
+	constants.max_xy_dist = max_xy_dist;
+	constants.max_color_dist = max_color_dist;
+	// a block overlaps with at most this number of superpixels, plus the neighbors on both sides
+	constants.no_candidates_per_line = (BLOCK_DIM + spixel_size - 2) / spixel_size + 1 + 2;
+	shaders.reset(new pipelines(constants));
 
-	shader_params& params = shaders->params;
-	params.img_size[0] = img_size.x;
-	params.img_size[1] = img_size.y;
-	params.map_size[0] = map_size.x;
-	params.map_size[1] = map_size.y;
-	params.spixel_size = spixel_size;
-	params.no_blocks_per_line = no_blocks_per_line;
-	params.no_blocks_per_spixel = no_blocks_per_spixel;
-	params.color_space = in_settings.color_space;
-	params.weight = in_settings.coh_weight;
-	params.max_xy_dist = max_xy_dist;
-	params.max_color_dist = max_color_dist;
-
-	const VulkanBuffer* cvt = cvt_img->GetVulkanBuffer();
+	const VulkanBuffer* source = source_img->GetVulkanBuffer();
+	const VulkanBuffer* cvt = cvt_img != NULL ? cvt_img->GetVulkanBuffer() : nullptr;
+	const VulkanBuffer* pixels = cvt != nullptr ? cvt : source;
 	const VulkanBuffer* idx = idx_img->GetVulkanBuffer();
-	const VulkanBuffer* tmp_idx = tmp_idx_img->GetVulkanBuffer();
+	const VulkanBuffer* tmp_idx = tmp_idx_img ? tmp_idx_img->GetVulkanBuffer() : nullptr;
 	const VulkanBuffer* spixels = spixel_map->GetVulkanBuffer();
-	const VulkanBuffer* accum = accum_map->GetVulkanBuffer();
+	const VulkanBuffer* sums = cluster_sums->GetVulkanBuffer();
 
-	shaders->bind(shaders->cvt_img_space, { source_img->GetVulkanBuffer(), cvt });
-	shaders->bind(shaders->init_cluster_centers, { cvt, spixels });
-	shaders->bind(shaders->find_center_association, { cvt, spixels, idx });
-	shaders->bind(shaders->update_cluster_center, { cvt, idx, accum });
-	shaders->bind(shaders->finalize_reduction_result, { accum, spixels });
+	shaders->bind(shaders->cvt_img_space, { source, cvt });
+	shaders->bind(shaders->init_cluster_centers, { pixels, spixels });
+	shaders->bind(shaders->sum_up_pixels, { pixels, spixels, sums, idx });
+	shaders->bind(shaders->write_labels, { pixels, spixels, sums, idx });
+	shaders->bind(shaders->update_cluster_centers, { pixels, spixels, sums });
 	shaders->bind(shaders->enforce_connectivity[0], { idx, tmp_idx });
 	shaders->bind(shaders->enforce_connectivity[1], { tmp_idx, idx });
 }
@@ -358,50 +370,53 @@ void seg_engine_Vulkan::Upload_Image(UChar4Image* in_img)
 {
 	if (in_img->noDims != source_img->noDims) throw std::runtime_error("gSLICr: size of the input image differs from the settings");
 
+	const Vector4u* pixels = in_img->GetData(MEMORYDEVICE_CPU);
+	if (pixels == nullptr)
+	{
+		source_img->SetFrom(in_img, ORUtils::MemoryBlock<Vector4u>::GPU_TO_GPU);
+		return;
+	}
+
 	const VulkanBuffer* buffer = in_img->GetVulkanBuffer();
-	if (buffer != nullptr && in_img->GetData(MEMORYDEVICE_CPU) != nullptr)
-		shaders->upload(*buffer, *source_img->GetVulkanBuffer());
-	else
-		seg_engine::Upload_Image(in_img);	// not in memory that the GPU can access
+	if (buffer == nullptr)
+	{
+		// not in memory that the GPU can access
+		std::memcpy(source_img->GetData(MEMORYDEVICE_CPU), pixels, in_img->dataSize * sizeof(Vector4u));
+		buffer = source_img->GetVulkanBuffer();
+	}
+	shaders->upload(*buffer, *source_img->GetVulkanBuffer());
 }
 
-// only called by Perform_Segmentation with source_img, cvt_img and the color space of the settings
-void seg_engine_Vulkan::Cvt_Img_Space(UChar4Image* inimg, Float4Image*, COLOR_SPACE)
+void seg_engine_Vulkan::Record_Iterations()
 {
-	shaders->dispatch_image(shaders->cvt_img_space, inimg->noDims);
-}
-
-void seg_engine_Vulkan::Init_Cluster_Centers()
-{
-	shaders->dispatch_image(shaders->init_cluster_centers, spixel_map->noDims);
-}
-
-void seg_engine_Vulkan::Find_Center_Association()
-{
-	shaders->dispatch_image(shaders->find_center_association, idx_img->noDims);
-}
-
-void seg_engine_Vulkan::Update_Cluster_Center()
-{
+	const Vector2i img_size = idx_img->noDims;
 	const Vector2i map_size = spixel_map->noDims;
-	shaders->dispatch(shaders->update_cluster_center, map_size.x, map_size.y, no_blocks_per_spixel);
-	shaders->dispatch_image(shaders->finalize_reduction_result, map_size);
+
+	if (cvt_img != NULL) shaders->dispatch_image(shaders->cvt_img_space, img_size);
+	shaders->dispatch_image(shaders->init_cluster_centers, map_size);
+
+	for (int i = 0; i < gSLICr_settings.no_iters; i++)
+	{
+		shaders->dispatch_image(shaders->sum_up_pixels, img_size);
+		shaders->dispatch_image(shaders->update_cluster_centers, map_size);
+	}
+	shaders->dispatch_image(shaders->write_labels, img_size);
+
+	if (gSLICr_settings.do_enforce_connectivity)
+		for (const pipelines::pass& p : shaders->enforce_connectivity) shaders->dispatch_image(p, img_size);
 }
 
-void seg_engine_Vulkan::Enforce_Connectivity()
+void seg_engine_Vulkan::Perform_Segmentation(UChar4Image* in_img)
 {
-	shaders->dispatch_image(shaders->enforce_connectivity[0], idx_img->noDims);
-	shaders->dispatch_image(shaders->enforce_connectivity[1], idx_img->noDims);
-}
+	Upload_Image(in_img);
+	Record_Iterations();
 
-void seg_engine_Vulkan::Download_Labels()
-{
 	labels_on_host = labels_requested;
 	labels_requested = false;
 	if (labels_on_host) shaders->download(*idx_img->GetVulkanBuffer());
-}
 
-void seg_engine_Vulkan::Synchronize() { shaders->submit(); }
+	shaders->submit();
+}
 
 const IntImage* seg_engine_Vulkan::Get_Seg_Mask()
 {
@@ -415,8 +430,11 @@ void seg_engine_Vulkan::Draw_Segmentation_Result(UChar4Image* out_img)
 {
 	if (out_img->noDims != idx_img->noDims) throw std::runtime_error("gSLICr: size of the output image differs from the settings");
 
-	shaders->bind(shaders->draw_segmentation_result, { idx_img->GetVulkanBuffer(), source_img->GetVulkanBuffer(), out_img->GetVulkanBuffer() });
+	const VulkanBuffer* out = out_img->GetVulkanBuffer();
+	if (out == nullptr) throw std::runtime_error("gSLICr: image is not allocated on the GPU");
+
+	shaders->bind(shaders->draw_segmentation_result, { idx_img->GetVulkanBuffer(), source_img->GetVulkanBuffer(), out });
 	shaders->dispatch_image(shaders->draw_segmentation_result, idx_img->noDims);
-	if (out_img->GetData(MEMORYDEVICE_CPU) != nullptr) shaders->download(*out_img->GetVulkanBuffer());
-	Synchronize();
+	if (out_img->GetData(MEMORYDEVICE_CPU) != nullptr) shaders->download(*out);
+	shaders->submit();
 }
