@@ -10,7 +10,10 @@
 
 // work group size, has to match BLOCK_DIM in gSLICr_defines.h
 #define BLOCK_DIM 16
-layout(local_size_x = BLOCK_DIM, local_size_y = BLOCK_DIM, local_size_z = 1) in;
+#ifndef PIXELS_PER_INVOCATION
+#define PIXELS_PER_INVOCATION 1
+#endif
+layout(local_size_x = BLOCK_DIM / PIXELS_PER_INVOCATION, local_size_y = BLOCK_DIM, local_size_z = 1) in;
 
 // COLOR_SPACE in gSLICr_defines.h
 #define CIELAB 0
