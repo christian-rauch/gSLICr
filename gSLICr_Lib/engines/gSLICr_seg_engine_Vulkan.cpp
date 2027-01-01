@@ -213,17 +213,30 @@ struct seg_engine_Vulkan::pipelines
 		vkUpdateDescriptorSets(context->Device(), count, writes, 0, nullptr);
 	}
 
+	void begin()
+	{
+		if (recording) return;
+		VkCommandBufferBeginInfo info = {};
+		info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+		info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+		VulkanCheck(vkBeginCommandBuffer(commands, &info), "vkBeginCommandBuffer");
+		vkCmdPushConstants(commands, pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
+		recording = true;
+	}
+
+	// from the host memory of one buffer to the device memory of another one
+	void upload(const VulkanBuffer& source, const VulkanBuffer& destination)
+	{
+		begin();
+		VkBufferCopy region = {};
+		region.size = destination.GetImpl().size;
+		vkCmdCopyBuffer(commands, source.GetImpl().staging.buffer, destination.GetImpl().storage.buffer, 1, &region);
+		VulkanContext::RecordBarrier(commands);
+	}
+
 	void dispatch(const pass& p, uint32_t x, uint32_t y, uint32_t z = 1)
 	{
-		if (!recording)
-		{
-			VkCommandBufferBeginInfo info = {};
-			info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-			info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-			VulkanCheck(vkBeginCommandBuffer(commands, &info), "vkBeginCommandBuffer");
-			vkCmdPushConstants(commands, pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
-			recording = true;
-		}
+		begin();
 		vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipeline);
 		vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout, 0, 1, &p.descriptors, 0, nullptr);
 		vkCmdDispatch(commands, x, y, z);
@@ -330,6 +343,17 @@ seg_engine_Vulkan::seg_engine_Vulkan(const settings& in_settings) : seg_engine(i
 }
 
 seg_engine_Vulkan::~seg_engine_Vulkan() {}
+
+void seg_engine_Vulkan::Upload_Image(UChar4Image* in_img)
+{
+	if (in_img->noDims != source_img->noDims) throw std::runtime_error("gSLICr: size of the input image differs from the settings");
+
+	const VulkanBuffer* buffer = in_img->GetVulkanBuffer();
+	if (buffer != nullptr && in_img->GetData(MEMORYDEVICE_CPU) != nullptr)
+		shaders->upload(*buffer, *source_img->GetVulkanBuffer());
+	else
+		seg_engine::Upload_Image(in_img);	// not in memory that the GPU can access
+}
 
 // only called by Perform_Segmentation with source_img, cvt_img and the color space of the settings
 void seg_engine_Vulkan::Cvt_Img_Space(UChar4Image* inimg, Float4Image*, COLOR_SPACE)

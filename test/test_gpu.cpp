@@ -66,6 +66,43 @@ protected:
 	std::unique_ptr<gSLICr::UChar4Image> in_img;
 };
 
+TEST(GPUMemory, Transfer)
+{
+	if (!gpu_available()) GTEST_SKIP() << "no GPU available";
+	typedef ORUtils::MemoryBlock<int> Block;
+
+	Block host(5, true, false), a(5, true, true), b(5, true, true), device(5, false, true);
+	int* h = host.GetData(MEMORYDEVICE_CPU);
+	int* pa = a.GetData(MEMORYDEVICE_CPU);
+	int* pb = b.GetData(MEMORYDEVICE_CPU);
+	for (int i = 0; i < 5; i++) { h[i] = i + 1; pa[i] = 10 * i; pb[i] = -1; }
+
+	// the host copy of the destination is not changed by a transfer to the GPU
+	a.SetFrom(&host, Block::CPU_TO_CUDA);
+	for (int i = 0; i < 5; i++) EXPECT_EQ(pa[i], 10 * i);
+
+	device.SetFrom(&a, Block::CUDA_TO_CUDA);
+	b.SetFrom(&device, Block::CUDA_TO_CPU);
+	for (int i = 0; i < 5; i++) EXPECT_EQ(pb[i], i + 1);
+
+	a.UpdateHostFromDevice();
+	for (int i = 0; i < 5; i++) EXPECT_EQ(pa[i], i + 1);
+
+	a.Clear(1);
+	pa[0] = 0;
+	a.UpdateHostFromDevice();
+	for (int i = 0; i < 5; i++) EXPECT_EQ(pa[i], 0x01010101);
+}
+
+// images without GPU memory can be segmented as well
+TEST_P(GPUSegmentation, InputOnHost)
+{
+	const cv::Mat expected = segment();
+	in_img.reset(new gSLICr::UChar4Image(config.settings.img_size, true, false));
+	std::copy(pixels.begin(), pixels.end(), in_img->GetData(MEMORYDEVICE_CPU));
+	EXPECT_EQ(count_mismatches(segment(), expected), 0);
+}
+
 TEST_P(GPUSegmentation, MatchesCPU)
 {
 	const cv::Mat labels = segment();

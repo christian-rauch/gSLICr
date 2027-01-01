@@ -156,7 +156,7 @@ namespace ORUtils
 				ORcudaSafeCall(cudaMemcpy(data_cuda, data_cpu, dataSize * sizeof(T), cudaMemcpyHostToDevice));
 #endif
 #ifdef COMPILE_WITH_VULKAN
-			if (data_vulkan && isAllocated_CPU) data_vulkan->CopyFromHost(data_cpu, dataSize * sizeof(T));
+			if (data_vulkan && isAllocated_CPU) data_vulkan->UpdateDeviceFromHost();
 #endif
 		}
 		/** Transfer data from GPU to CPU, if possible. */
@@ -166,7 +166,7 @@ namespace ORUtils
 				ORcudaSafeCall(cudaMemcpy(data_cpu, data_cuda, dataSize * sizeof(T), cudaMemcpyDeviceToHost));
 #endif
 #ifdef COMPILE_WITH_VULKAN
-			if (data_vulkan && isAllocated_CPU) data_vulkan->CopyToHost(data_cpu, dataSize * sizeof(T));
+			if (data_vulkan && isAllocated_CPU) data_vulkan->UpdateHostFromDevice();
 #endif
 		}
 
@@ -225,10 +225,20 @@ namespace ORUtils
 #ifdef COMPILE_WITH_METAL
 				if (metalCompatible) allocType = 2;
 #endif
+#ifdef COMPILE_WITH_VULKAN
+				if (allocate_CUDA) allocType = 3;
+#endif
 				switch (allocType)
 				{
 				case 0:
 					data_cpu = new T[dataSize];
+					break;
+				case 3:
+#ifdef COMPILE_WITH_VULKAN
+					// host memory that the GPU can access
+					data_vulkan.reset(new VulkanBuffer(dataSize * sizeof(T)));
+					data_cpu = static_cast<T*>(data_vulkan->HostData());
+#endif
 					break;
 				case 1:
 #ifndef COMPILE_WITHOUT_CUDA
@@ -253,7 +263,7 @@ namespace ORUtils
 				this->isAllocated_CUDA = allocate_CUDA;
 #endif
 #ifdef COMPILE_WITH_VULKAN
-				data_vulkan.reset(new VulkanBuffer(dataSize * sizeof(T)));
+				if (!data_vulkan) data_vulkan.reset(new VulkanBuffer(dataSize * sizeof(T)));
 				this->isAllocated_CUDA = allocate_CUDA;
 #endif
 			}
@@ -270,6 +280,9 @@ namespace ORUtils
 #endif
 #ifdef COMPILE_WITH_METAL
 				if (isMetalCompatible) allocType = 2;
+#endif
+#ifdef COMPILE_WITH_VULKAN
+				if (isAllocated_CUDA) allocType = 3;	// freed with data_vulkan
 #endif
 				switch (allocType)
 				{

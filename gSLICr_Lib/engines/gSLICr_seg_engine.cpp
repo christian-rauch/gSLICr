@@ -26,9 +26,14 @@ seg_engine::~seg_engine()
 	if (spixel_map != NULL) delete spixel_map;
 }
 
-void seg_engine::Perform_Segmentation(UChar4Image* in_img)
+void seg_engine::Upload_Image(UChar4Image* in_img)
 {
 	source_img->SetFrom(in_img, ORUtils::MemoryBlock<Vector4u>::CPU_TO_CUDA);
+}
+
+void seg_engine::Perform_Segmentation(UChar4Image* in_img)
+{
+	Upload_Image(in_img);
 	Cvt_Img_Space(source_img, cvt_img, gSLICr_settings.color_space);
 
 	Init_Cluster_Centers();

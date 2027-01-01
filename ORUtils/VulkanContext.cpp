@@ -3,9 +3,11 @@
 #include "VulkanContext.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 using namespace ORUtils;
@@ -244,7 +246,14 @@ void VulkanContext::SubmitAndWait(VkCommandBuffer commands)
 		std::lock_guard<std::mutex> lock(queue_mutex);
 		result = vkQueueSubmit(queue, 1, &submit, fence);
 	}
-	if (result == VK_SUCCESS) result = vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
+	if (result == VK_SUCCESS)
+	{
+		// blocking takes much longer to return than most commands to execute, so poll first
+		const auto timeout = std::chrono::steady_clock::now() + std::chrono::milliseconds(10);
+		while ((result = vkGetFenceStatus(device, fence)) == VK_NOT_READY && std::chrono::steady_clock::now() < timeout)
+			std::this_thread::yield();
+		if (result == VK_NOT_READY) result = vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
+	}
 	vkDestroyFence(device, fence, nullptr);
 	VulkanCheck(result, "command submission");
 }
@@ -377,11 +386,31 @@ void VulkanBuffer::CopyFromHost(const void* source, size_t size)
 {
 	if (size == 0) return;
 	check_size(size, impl->size);
-	std::memcpy(impl->Staging(), source, size);
 
+	// do not change the host data of this buffer
+	VulkanBuffer temporary(size);
+	std::memcpy(temporary.HostData(), source, size);
+	temporary.UpdateDeviceFromHost();
+	CopyFrom(temporary, size);
+}
+
+void* VulkanBuffer::HostData() { return impl->Staging(); }
+
+void VulkanBuffer::UpdateDeviceFromHost()
+{
+	impl->Staging();
 	VkBufferCopy region = {};
-	region.size = size;
+	region.size = impl->size;
 	vkCmdCopyBuffer(impl->Begin(), impl->staging.buffer, impl->storage.buffer, 1, &region);
+	impl->EndSubmitAndWait();
+}
+
+void VulkanBuffer::UpdateHostFromDevice()
+{
+	impl->Staging();
+	VkBufferCopy region = {};
+	region.size = impl->size;
+	vkCmdCopyBuffer(impl->Begin(), impl->storage.buffer, impl->staging.buffer, 1, &region);
 	impl->EndSubmitAndWait();
 }
 
@@ -389,14 +418,12 @@ void VulkanBuffer::CopyToHost(void* destination, size_t size) const
 {
 	if (size == 0) return;
 	check_size(size, impl->size);
-	const void* staging_data = impl->Staging();
 
-	VkBufferCopy region = {};
-	region.size = size;
-	vkCmdCopyBuffer(impl->Begin(), impl->storage.buffer, impl->staging.buffer, 1, &region);
-	impl->EndSubmitAndWait();
-
-	std::memcpy(destination, staging_data, size);
+	// do not change the host data of this buffer
+	VulkanBuffer temporary(size);
+	temporary.CopyFrom(*this, size);
+	temporary.UpdateHostFromDevice();
+	std::memcpy(destination, temporary.HostData(), size);
 }
 
 void VulkanBuffer::CopyFrom(const VulkanBuffer& source, size_t size)

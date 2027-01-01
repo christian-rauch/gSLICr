@@ -17,7 +17,7 @@ float compute_slic_distance(vec3 pix, vec2 pos, spixel_info center_info)
 	precise float dcolor = dc.x*dc.x + dc.y*dc.y + dc.z*dc.z;
 	precise float dxy = dp.x*dp.x + dp.y*dp.y;
 	precise float retval = dcolor * max_color_dist + weight * dxy * max_xy_dist;
-	return sqrt(retval);
+	return sqrt_exact(retval);
 }
 
 void main()

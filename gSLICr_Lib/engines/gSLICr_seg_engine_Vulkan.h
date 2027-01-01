@@ -24,6 +24,7 @@ namespace gSLICr
 
 		protected:
 			// these functions record commands, which are executed by Synchronize()
+			void Upload_Image(UChar4Image* in_img);
 			void Cvt_Img_Space(UChar4Image* inimg, Float4Image* outimg, COLOR_SPACE color_space);
 			void Init_Cluster_Centers();
 			void Find_Center_Association();

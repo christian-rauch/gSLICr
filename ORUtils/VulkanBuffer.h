@@ -17,8 +17,9 @@ namespace ORUtils
 	std::string VulkanDeviceName();
 
 	/** \brief
-	Zero-initialised storage buffer in device memory. All functions block until
-	the operation is finished and throw std::runtime_error on failure.
+	Zero-initialised storage buffer in device memory with an optional copy in host
+	memory. All functions block until the operation is finished and throw
+	std::runtime_error on failure.
 	*/
 	class VulkanBuffer
 	{
@@ -37,6 +38,13 @@ namespace ORUtils
 		void CopyFromHost(const void* source, size_t size);
 		void CopyToHost(void* destination, size_t size) const;
 		void CopyFrom(const VulkanBuffer& source, size_t size);
+
+		/** Host memory of the size of the buffer. It can be transferred without an
+		intermediate copy. It is allocated with the first call and not initialised.
+		*/
+		void* HostData();
+		void UpdateDeviceFromHost();
+		void UpdateHostFromDevice();
 
 		/** Access to the Vulkan handles for the compute engine. */
 		const Impl& GetImpl() const { return *impl; }

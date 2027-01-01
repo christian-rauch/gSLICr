@@ -15,8 +15,8 @@ void main()
 
 	const int spixel_idx = pos.y * map_size.x + pos.x;
 
-	vec2 center = vec2(0.0f);
-	vec4 color = vec4(0.0f);
+	precise vec2 center = vec2(0.0f);
+	precise vec4 color = vec4(0.0f);
 	int no_pixels = 0;
 
 	for (int i = 0; i < no_blocks_per_spixel; i++)
@@ -29,8 +29,9 @@ void main()
 
 	if (no_pixels != 0)
 	{
-		center /= float(no_pixels);
-		color /= float(no_pixels);
+		const float n = float(no_pixels);
+		center = vec2(div_exact(center.x, n), div_exact(center.y, n));
+		color = vec4(div_exact(color.x, n), div_exact(color.y, n), div_exact(color.z, n), div_exact(color.w, n));
 	}
 
 	// the id does not change

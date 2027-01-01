@@ -147,6 +147,12 @@ if(BUILD_TESTING)
     GSLICR_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data"
     GSLICR_SAMPLE_IMAGE="${CMAKE_CURRENT_SOURCE_DIR}/sample.bmp"
   )
+
+  # the shaders do not fuse multiplications and additions, so the CPU implementation must not do it either
+  if(GSLICR_BACKEND STREQUAL "VULKAN" AND NOT MSVC)
+    target_compile_options(test_gpu PRIVATE -ffp-contract=off)
+    target_compile_options(benchmark_gpu PRIVATE -ffp-contract=off)
+  endif()
 endif()
 
 include(GNUInstallDirs)
