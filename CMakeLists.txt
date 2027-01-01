@@ -173,7 +173,16 @@ target_include_directories(gSLICr_lib PUBLIC
 # export library
 install(EXPORT ${PROJECT_NAME}
     DESTINATION share/${PROJECT_NAME}/cmake
-    FILE ${PROJECT_NAME}Config.cmake
+    FILE ${PROJECT_NAME}Targets.cmake
+)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Config.cmake "include(CMakeFindDependencyMacro)\n")
+if(GSLICR_BACKEND STREQUAL "VULKAN")
+  file(APPEND ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Config.cmake "find_dependency(Vulkan)\n")
+endif()
+file(APPEND ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Config.cmake
+  "include(\${CMAKE_CURRENT_LIST_DIR}/${PROJECT_NAME}Targets.cmake)\n")
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Config.cmake
+  DESTINATION share/${PROJECT_NAME}/cmake
 )
 
 # package manifest, used by ROS tools to find the package
