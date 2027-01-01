@@ -1,4 +1,13 @@
 cmake_minimum_required(VERSION 3.10)
+
+# use the default architecture of the CUDA compiler unless CMAKE_CUDA_ARCHITECTURES is set
+if(POLICY CMP0104)
+  cmake_policy(SET CMP0104 NEW)
+endif()
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+  set(CMAKE_CUDA_ARCHITECTURES OFF)
+endif()
+
 project(gSLICr LANGUAGES CXX CUDA)
 
 IF(MSVC_IDE)
